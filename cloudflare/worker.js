@@ -3,7 +3,7 @@ const RULES="1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun
 const STAFF_NAMES=["markk","markklsstickz","stickzcoder.lua","stickzcoder"];
 const DRESS={shirt:"shirt-n_flashysuit",pants:"pants-n_starteritems2019cuffedjeansblack",shoes:"shoes-n_room12019bootsblack",glasses:"glasses-n_room32019shieldsunglassesblack",watch:"watch-n_room32019blackwatch"};
 export class BotRoomV7{
- constructor(state,env){this.state=state;this.env=env;this.ws=null;this.gen=0;this.connecting=null;this.myId=null;this.ownerId=null;this.roomName=null;this.rid=0;this.pending=new Map();this.lastChat=0;this.status="idle";this.lastError=null;this.seatStatus="unknown";this.outfit=null;this.inventory=null;this.debug={};this.botAnchor=null;this.botPos=null;this.username=null;this.outfitStatus="unknown";this.dressed=false;this.lastTick=0;this.backoffUntil=0;this.positions=new Map();this.staffCache=new Map();this.roam={on:true,step:0,nextAt:0,current:"starting"};this.mode="roam";this.roomId=null;this.homeRoomId=null;this.follow=true;this.returnHomeAt=0;this.followPoll={enabled:true,intervalSec:60,lastAt:0,lastResult:"not_run_yet",method:"dm_invite_poll+current_room_presence+webapi_probe",ownerPresent:null,ownerSeenAt:0,ownerAbsentSince:0,activeSince:Date.now(),conversationsChecked:0,messagesChecked:0,lastInviteRoomId:null,webapi:{lastAt:0,status:"not_probed",rooms:{}}};this.polling=false;this.reqChain=Promise.resolve();this.lastReqAt=0;this.cmdAt=new Map();this.lastWelcomeAt=0;this.lastTipAt=0;this.connectFails=0;this.compliance={requestSpacingMs:1100,chatSpacingMs:2000,dmPollSec:60,webapiProbe:false,publicMoveEndpoints:"admin_token_required"};}
+ constructor(state,env){this.state=state;this.env=env;this.ws=null;this.gen=0;this.connecting=null;this.myId=null;this.ownerId=null;this.roomName=null;this.rid=0;this.pending=new Map();this.lastChat=0;this.status="idle";this.lastError=null;this.seatStatus="unknown";this.outfit=null;this.inventory=null;this.debug={};this.botAnchor=null;this.botPos=null;this.username=null;this.outfitStatus="unknown";this.dressed=false;this.lastTick=0;this.backoffUntil=0;this.positions=new Map();this.staffCache=new Map();this.roam={on:true,step:0,nextAt:0,current:"starting"};this.mode="roam";this.roomId=null;this.homeRoomId=null;this.follow=true;this.returnHomeAt=0;this.followPoll={enabled:true,intervalSec:60,lastAt:0,lastResult:"not_run_yet",method:"dm_invite_poll+current_room_presence+webapi_probe",ownerPresent:null,ownerSeenAt:0,ownerAbsentSince:0,activeSince:Date.now(),conversationsChecked:0,messagesChecked:0,lastInviteRoomId:null,webapi:{lastAt:0,status:"not_probed",rooms:{}}};this.polling=false;this.reqChain=Promise.resolve();this.lastReqAt=0;this.cmdAt=new Map();this.lastWelcomeAt=0;this.lastTipAt=0;this.connectFails=0;this.dmDebug={conversationsJoined:0,conversationsNotJoined:0,conversationsChecked:0,messagesChecked:0,lastCommand:null,lastResult:"not_run_yet",lastError:null,lastAt:0};this.compliance={requestSpacingMs:1100,chatSpacingMs:2000,dmPollSec:60,webapiProbe:false,publicMoveEndpoints:"admin_token_required"};}
  async fetch(req){const url=new URL(req.url);this.homeRoomId=this.env.HIGHRISE_ROOM_ID;if(!this.roomId)this.roomId=await this.state.storage.get("activeRoomId")||this.homeRoomId;
   if(url.pathname==="/rooms"||url.pathname==="/move"||url.pathname==="/home"){if(req.method!=="GET"&&(!this.env.ADMIN_TOKEN||req.headers.get("x-admin-token")!==this.env.ADMIN_TOKEN))return Response.json({ok:false,error:"admin token required"},{status:403});let body={};try{body=await req.json()}catch(e){}
    let rooms=await this.state.storage.get("rooms")||[];
@@ -19,7 +19,7 @@ export class BotRoomV7{
    return Response.json({ok:true,rooms,activeRoomId:this.roomId,homeRoomId:this.homeRoomId,room:this.roomName,follow:this.follow,note:"POST /rooms {link,move:true} to add+follow; POST /home to return. One session only."})}
   await this.ensure();await this.tick().catch(e=>{this.debug.tickError=String(e).slice(0,200)});
   const q=await this.state.storage.get("queue")||[];const seat=await this.getSeat();const spots=await this.state.storage.get("spots")||{};const anchors=await this.state.storage.get("anchors")||[];
-  return Response.json({ok:true,bot:"DJ da Bot",username:this.username||this.env.HIGHRISE_BOT_USERNAME||"DJdaBot",role:"door guy",status:this.status,connected:!!this.ws&&this.status==="connected",room:this.roomName,queue:q.length,mode:this.mode,roam:this.roam,seat:{saved:!!seat,seat,status:this.seatStatus,botSitting:!!(seat&&this.sameAnchor(this.botAnchor,seat))},spots,anchorsSeen:anchors.length,botPos:this.botPos,botAnchor:this.botAnchor,usersCachedCount:this.positions.size,missing:[!this.env.HIGHRISE_API_TOKEN&&"HIGHRISE_API_TOKEN",!this.env.HIGHRISE_ROOM_ID&&"HIGHRISE_ROOM_ID"].filter(Boolean),lastError:this.lastError,outfit:this.outfit,inventoryCount:this.inventory?this.inventory.length:null,outfitStatus:this.outfitStatus,roomsCount:(await this.state.storage.get("rooms")||[]).length,activeRoomId:this.roomId,homeRoomId:this.homeRoomId,follow:this.follow,followPoll:this.followPoll,commands:["!joinroom <link>","!leaveroom","!home","!rooms","!roam","!stop","!dance","!door","!bar","!sit","!seat","!help","!rules","!queue","!request <song>"],compliance:this.compliance,debug:{myIdMatchesBotId:!!this.debug.myIdMatchesBotId,roomUsersCount:this.debug.roomUsersCount||0,lastEmote:this.debug.lastEmote||null}});}
+  return Response.json({ok:true,bot:"DJ da Bot",username:this.username||this.env.HIGHRISE_BOT_USERNAME||"DJdaBot",role:"door guy",status:this.status,connected:!!this.ws&&this.status==="connected",room:this.roomName,queue:q.length,mode:this.mode,roam:this.roam,seat:{saved:!!seat,seat,status:this.seatStatus,botSitting:!!(seat&&this.sameAnchor(this.botAnchor,seat))},spots,anchorsSeen:anchors.length,botPos:this.botPos,botAnchor:this.botAnchor,usersCachedCount:this.positions.size,missing:[!this.env.HIGHRISE_API_TOKEN&&"HIGHRISE_API_TOKEN",!this.env.HIGHRISE_ROOM_ID&&"HIGHRISE_ROOM_ID"].filter(Boolean),lastError:this.lastError,outfit:this.outfit,inventoryCount:this.inventory?this.inventory.length:null,outfitStatus:this.outfitStatus,roomsCount:(await this.state.storage.get("rooms")||[]).length,activeRoomId:this.roomId,homeRoomId:this.homeRoomId,follow:this.follow,followPoll:this.followPoll,dm:this.dmDebug,commands:["!joinroom <link>","!leaveroom","!home","!rooms","!roam","!stop","!dance","!door","!bar","!sit","!seat","!help","!rules","!queue","!request <song>"],compliance:this.compliance,debug:{myIdMatchesBotId:!!this.debug.myIdMatchesBotId,roomUsersCount:this.debug.roomUsersCount||0,lastEmote:this.debug.lastEmote||null}});}
  async alarm(){try{await this.pollFollow().catch(e=>{this.followPoll.lastResult="poll_error:"+String(e).slice(0,140)});if(this.ws){try{this.ws.send(JSON.stringify({_type:"KeepaliveRequest"}))}catch(e){this.ws=null}}if(!this.ws)await this.ensure();await this.tick();}catch(e){this.lastError=String(e).slice(0,200)}await this.state.storage.setAlarm(Date.now()+15000);}
  async ensure(){if(this.ws||this.connecting)return this.connecting;if(Date.now()<this.backoffUntil){this.status="backoff_multilogin";return}
   if(!this.env.HIGHRISE_API_TOKEN||!this.env.HIGHRISE_ROOM_ID){this.status="waiting_for_room_id";await this.state.storage.setAlarm(Date.now()+60000);return}
@@ -97,21 +97,91 @@ export class BotRoomV7{
  async pollWebapi(rooms){const now=Date.now();if(now-this.followPoll.webapi.lastAt<300000)return;this.followPoll.webapi.lastAt=now;const out={};
   for(const id of [this.homeRoomId,...rooms.map(r=>r.id)]){try{const r=await fetch("https://webapi.highrise.game/rooms/"+id);out[id]=r.status;if(r.ok){const j=await r.json().catch(()=>null);this.debug.webapiRoomSample=JSON.stringify(j).slice(0,300)}}catch(e){out[id]="fetch_error"}}
   this.followPoll.webapi.rooms=out;this.followPoll.webapi.status=Object.values(out).every(v=>v===404)?"all_404_ownedRoomId_not_public_room_id_no_presence_data":"see_rooms"}
- async checkDmInvites(rooms,ids){let convs=[];
-  for(const nj of [false]){try{const r=await this.req({_type:"GetConversationsRequest",not_joined:nj});const c=(r.content&&r.content.conversations)||r.conversations||(Array.isArray(r.content)?r.content:[]);convs.push(...c)}catch(e){this.debug.convError=String(e).slice(0,140)}}
-  const seen=new Set(await this.state.storage.get("seenDmIds")||[]);const firstRun=seen.size===0;let checked=0,msgs=0,target=null;
-  const reg=new Set([this.homeRoomId,...rooms.map(r=>r.id)]);
-  for(const conv of convs.slice(0,5)){const cid=conv.id||conv.conversation_id;if(!cid)continue;checked++;
-   let list=[];try{const r=await this.req({_type:"GetMessagesRequest",conversation_id:cid});list=(r.content&&r.content.messages)||r.messages||(Array.isArray(r.content)?r.content:[])}catch(e){continue}
-   for(const m of list.slice(0,5)){msgs++;const mid=m.id||m.message_id;if(mid&&seen.has(mid))continue;if(mid)seen.add(mid);
-    const sender=m.sender_id||(m.sender&&m.sender.id);const fromOwner=ids.has(sender);
-    const blob=JSON.stringify(m);const found=[...blob.matchAll(/[a-f0-9]{24}/gi)].map(x=>x[0].toLowerCase()).filter(id=>reg.has(id)&&id!==this.roomId);
-    if(fromOwner&&found.length&&(m.category==="invite"||/invite|high\.rs|ownedRoomId/i.test(blob)))target=found[0];
-    else if(!firstRun&&fromOwner&&found.length&&/come|join|follow|here/i.test(String(m.content||"")))target=found[0];
-   }}
+async sendDm(cid,text){try{await this.req({_type:"SendMessageRequest",conversation_id:cid,content:String(text).slice(0,500),type:"text"});return true}catch(e){this.dmDebug.lastError="sendDm:"+String(e).slice(0,140);return false}}
+ extractRoomIdFromMessage(m,rooms){const blob=JSON.stringify(m||{});
+  let mm=blob.match(/ownedRoomId=([a-f0-9]{24})/i);if(mm)return mm[1].toLowerCase();
+  const skip=new Set([this.myId,this.ownerId,m&&m.sender_id,m&&m.conversation_id,m&&m.message_id,m&&m.id].filter(Boolean).map(x=>String(x).toLowerCase()));
+  const hexes=[...blob.matchAll(/[a-f0-9]{24}/gi)].map(x=>x[0].toLowerCase()).filter(id=>!skip.has(id));
+  const reg=new Set([this.homeRoomId,...(rooms||[]).map(r=>r.id)]);
+  // invite category: content itself is usually the room id
+  if(m&&m.category==="invite"){const c=String(m.content||"").trim().toLowerCase();if(/^[a-f0-9]{24}$/.test(c)&&!skip.has(c))return c;
+    const inContent=hexes.find(id=>String(m.content||"").toLowerCase().includes(id));if(inContent)return inContent}
+  // explicit room_id-ish fields anywhere in entities/metadata
+  const walk=(o,k)=>{if(!o||typeof o!=="object")return null;for(const[key,v]of Object.entries(o)){
+    if(/room/i.test(key)&&typeof v==="string"){const h=v.match(/[a-f0-9]{24}/i);if(h&&!skip.has(h[0].toLowerCase()))return h[0].toLowerCase()}
+    const r=walk(v,key);if(r)return r}return null};
+  const explicit=walk(m);if(explicit)return explicit;
+  const registered=hexes.find(id=>reg.has(id));if(registered)return registered;
+  return hexes[0]||null}
+ roomByNameOrNumber(args,rooms){const a=String(args||"").trim().toLowerCase();if(!a)return null;
+  const all=[{id:this.homeRoomId,name:"Dance Bar"},...(rooms||[])];
+  if(/^\d+$/.test(a)){const ix=Number(a)-1;return all[ix]?all[ix].id:null}
+  const norm=x=>String(x||"").toLowerCase().replace(/[^a-z0-9 ]/g," ").replace(/\s+/g," ").trim();
+  const na=norm(a);if(!na)return null;
+  const hit=all.find(r=>{const nr=norm(r.name);return nr&&(na.includes(nr)||nr.includes(na))});
+  return hit?hit.id:null}
+ async handleDmCommand(cid,m,rooms,ids){const content=String((m&&m.content)||"").trim();
+  const isInvite=m&&m.category==="invite";
+  const cmdMatch=content.match(/^!(\w+)\s*([\s\S]*)$/);
+  if(!cmdMatch&&!isInvite)return null;
+  const cmd=isInvite&&!cmdMatch?"joinroom":cmdMatch[1].toLowerCase();
+  const args=cmdMatch?cmdMatch[2].trim():"";
+  this.dmDebug.lastCommand="!"+cmd;
+  const roomList="1=Dance Bar (home)"+(rooms.length?", "+rooms.map((r,i)=>(i+2)+"="+r.name).join(", "):"");
+  if(cmd==="joinroom"||cmd==="join"||cmd==="travel"||cmd==="come"){
+    const id=this.extractRoomIdFromMessage(m,rooms)||this.parseRoomId(args)||this.roomByNameOrNumber(args,rooms);
+    if(!id){this.dmDebug.lastResult="joinroom_no_room_id_in_message";
+      await this.sendDm(cid,"🚪 I got !joinroom but no room ID came through with that link. Send the room share link as plain text (high.rs/world?...ownedRoomId=...), or !joinroom <number>: "+roomList);
+      return null}
+    if(id===this.roomId){this.dmDebug.lastResult="joinroom_already_there";await this.sendDm(cid,"🚪 Already in that room.");return null}
+    let rs=await this.state.storage.get("rooms")||[];
+    if(id!==this.homeRoomId&&!rs.some(r=>r.id===id)){rs.push({id,name:"mod room",addedAt:Date.now()});await this.state.storage.put("rooms",rs)}
+    this.dmDebug.lastResult="dm_joinroom:"+id;
+    await this.sendDm(cid,"🚪 On my way — joining that room. !home brings me back to Dance Bar.");
+    return id}
+  if(cmd==="home"){this.dmDebug.lastResult="dm_home";await this.sendDm(cid,"🏠 Back to Dance Bar.");return this.homeRoomId}
+  if(cmd==="rooms"){await this.sendDm(cid,"Rooms: "+roomList+" | Here: "+(this.roomName||this.roomId));this.dmDebug.lastResult="dm_rooms";return null}
+  if(cmd==="help"){await this.sendDm(cid,"🚪 DJ da Bot DM commands: !joinroom <share link or number> !home !rooms !roam !stop !dance !door !bar");this.dmDebug.lastResult="dm_help";return null}
+  if(cmd==="roam"){this.roam={on:true,step:0,nextAt:0,current:"starting"};this.mode="roam";await this.roamStep().catch(()=>{});await this.sendDm(cid,"🚶 Roaming.");this.dmDebug.lastResult="dm_roam";return null}
+  if(cmd==="stop"){this.roam=null;this.mode="seat";await this.seatTick().catch(()=>{});await this.sendDm(cid,"🛑 Stopped, back to my seat.");this.dmDebug.lastResult="dm_stop";return null}
+  if(cmd==="dance"){this.roam=null;this.mode="dance";try{await this.goSpot("dance")}catch(e){}await this.emote("dance-macarena");await this.sendDm(cid,"🕺 Dancing.");this.dmDebug.lastResult="dm_dance";return null}
+  if(cmd==="door"||cmd==="bar"){this.roam=null;try{await this.goSpot(cmd);await this.emote(cmd==="door"?"emote-hello":"emoji-thumbsup")}catch(e){}await this.sendDm(cid,cmd==="door"?"🚪 At the door.":"🍸 At the bar.");this.dmDebug.lastResult="dm_"+cmd;return null}
+  if(cmd==="follow"){this.follow=args.toLowerCase()!=="off";await this.sendDm(cid,"Follow mode "+(this.follow?"ON":"OFF"));this.dmDebug.lastResult="dm_follow";return null}
+  if(cmd==="leaveroom"){let rs=await this.state.storage.get("rooms")||[];rs=rs.filter(r=>r.id!==this.roomId);await this.state.storage.put("rooms",rs);await this.sendDm(cid,"Leaving, back home.");return this.homeRoomId}
+  await this.sendDm(cid,"Unknown command. Try !help");
+  this.dmDebug.lastResult="dm_unknown:"+cmd;return null}
+ async checkDmInvites(rooms,ids,onlyConvId=null){let convs=[];let joined=0,notJoined=0;
+  if(onlyConvId){convs=[{id:onlyConvId}]}
+  else{for(const nj of [true,false]){try{const r=await this.req({_type:"GetConversationsRequest",not_joined:nj});
+    const c=(r&&r.conversations)||(r&&r.content&&r.content.conversations)||(Array.isArray(r&&r.content)?r.content:[]);
+    if(nj)notJoined=c.length;else joined=c.length;convs.push(...c)}catch(e){this.debug.convError=String(e).slice(0,140);this.dmDebug.lastError="conversations:"+String(e).slice(0,120)}}}
+  const seen=new Set(await this.state.storage.get("seenDmIds")||[]);
+  let checked=0,msgs=0,target=null,handled=false;
+  const seenConv=new Set();
+  for(const conv of convs){const cid=conv.id||conv.conversation_id;if(!cid||seenConv.has(cid))continue;seenConv.add(cid);if(checked>=5)break;checked++;
+   let list=[];try{const r=await this.req({_type:"GetMessagesRequest",conversation_id:cid});
+     list=(r&&r.messages)||(r&&r.content&&r.content.messages)||(Array.isArray(r&&r.content)?r.content:[])}
+   catch(e){this.dmDebug.lastError="messages:"+String(e).slice(0,120);continue}
+   const members=conv.member_ids||conv.members||[];
+   const fresh=[];
+   for(const m of list.slice(0,10)){msgs++;const mid=m.message_id||m.id;if(mid&&seen.has(mid))continue;if(mid)seen.add(mid);fresh.push(m)}
+   if(handled)continue;
+   // newest first from API; act on newest authorized command/invite only, older backlog marked seen
+   for(const m of fresh){const sender=m.sender_id||(m.sender&&m.sender.id);
+     if(!sender||sender===this.myId)continue;
+     const authorized=ids.has(sender)||(Array.isArray(members)&&members.some(id=>ids.has(id)));
+     if(!authorized){this.dmDebug.lastResult="dm_unauthorized_sender";continue}
+     const isCmd=/^!\w+/.test(String(m.content||"").trim())||m.category==="invite";
+     if(!isCmd)continue;
+     handled=true;
+     target=await this.handleDmCommand(cid,m,rooms,ids).catch(e=>{this.dmDebug.lastError="dmCommand:"+String(e).slice(0,140);return null});
+     break}
+  }
   await this.state.storage.put("seenDmIds",[...seen].slice(-300));
   this.followPoll.conversationsChecked=checked;this.followPoll.messagesChecked=msgs;
-  if(firstRun)this.debug.dmBaselineSeeded=seen.size;
+  this.dmDebug.conversationsJoined=joined;this.dmDebug.conversationsNotJoined=notJoined;
+  this.dmDebug.conversationsChecked=checked;this.dmDebug.messagesChecked=msgs;this.dmDebug.lastAt=Date.now();
+  if(!handled&&this.dmDebug.lastResult==="not_run_yet")this.dmDebug.lastResult="polled_no_new_dm_command";
   return target}
  async pollFollow(force=false){const now=Date.now();if(this.polling||(!force&&now-this.followPoll.lastAt<60000))return;this.polling=true;this.followPoll.lastAt=now;
   try{this.homeRoomId=this.env.HIGHRISE_ROOM_ID;if(!this.roomId)this.roomId=await this.state.storage.get("activeRoomId")||this.homeRoomId;
@@ -141,7 +211,9 @@ export class BotRoomV7{
   if(f._type==="SessionMetadata"){this.myId=f.user_id;this.ownerId=f.room_info&&f.room_info.owner_id;await this.learnOwner(this.ownerId);this.followPoll.activeSince=Date.now();this.roomName=f.room_info&&f.room_info.room_name;this.debug.myIdMatchesBotId=!!(this.env.HIGHRISE_BOT_ID&&f.user_id===this.env.HIGHRISE_BOT_ID);this.status="connected";this.lastError=null;this.connectFails=0;this.dressed=false;this.lastTick=0;await this.tick(true).catch(()=>{});return}
   if(f._type==="Error"){this.lastError=f.message||"error";this.debug.lastErrorFrame={message:this.lastError,do_not_reconnect:!!f.do_not_reconnect};
    if(f.do_not_reconnect||/multilogin/i.test(this.lastError)){this.status="multilogin_backoff";this.backoffUntil=Date.now()+90000;const ws=this.ws;this.ws=null;this.gen++;this.failPending();try{ws&&ws.close()}catch(e){}await this.state.storage.setAlarm(Date.now()+90000)}return}
-  if(f._type==="MessageEvent"){this.followPoll.lastAt=0;await this.pollFollow(true).catch(e=>{this.debug.dmEventError=String(e).slice(0,140)});return}
+  if(f._type==="MessageEvent"){this.dmDebug.lastResult="message_event";try{const rooms=await this.state.storage.get("rooms")||[];const ids=await this.ownerIds();
+   const target=await this.checkDmInvites(rooms,ids,f.conversation_id||null);
+   if(target&&target!==this.roomId){this.followPoll.lastInviteRoomId=target;await this.moveRoom(target)}}catch(e){this.debug.dmEventError=String(e).slice(0,140);this.dmDebug.lastError=String(e).slice(0,140)}return}
   if(f._type==="UserMovedEvent"&&f.user){await this.notePosition(f.user,f.position||f.anchor);return}
   if(f._type==="UserJoinedEvent"&&f.user){await this.notePosition(f.user,f.position);if(f.user.id===this.ownerId||STAFF_NAMES.includes((f.user.username||"").toLowerCase())){this.returnHomeAt=0;this.followPoll.ownerPresent=true;this.followPoll.ownerSeenAt=Date.now();this.followPoll.ownerAbsentSince=0;await this.learnOwner(f.user.id)}if(f.user.id!==this.myId&&Date.now()-this.lastWelcomeAt>60000){this.lastWelcomeAt=Date.now();await this.say("🚪 Welcome @"+f.user.username+" — DJ da Bot at the door. !help for commands.")}return}
   if(f._type==="UserLeftEvent"&&f.user){this.positions.delete(f.user.id);if(this.follow&&(f.user.id===this.ownerId||STAFF_NAMES.includes((f.user.username||"").toLowerCase()))&&this.roomId!==this.homeRoomId){this.returnHomeAt=Date.now()+30000;this.debug.returnHomeScheduled=new Date(this.returnHomeAt).toISOString()}return}
