@@ -5,7 +5,7 @@ the official Python SDK) and joins the room as the bot's own avatar. The bot
 keeps the connection alive, reconnects by itself when the link drops, and
 listens for chat, tip, and room join/leave events.
 
-DJ is the door guy of the room. What the bot can do: welcome new people,
+DJ da Bot is the door guy of the room. What the bot can do: welcome new people,
 say goodbye when they leave, answer hi/hello, show help and rules, tip/thanks
 cheers, shoutouts, staff announcements (say), staff moderation (mute, kick,
 ban), and room hopping to the rooms listed in config.json.
@@ -94,28 +94,31 @@ COMMAND_HELP = {
 DEFAULT_MESSAGES = {
     "rules": "1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun.",
     "welcome": (
-        "👋 Welcome to the room, {name}! Have fun and be kind. "
+        "👋 Welcome to the room, {name}! I am DJ da Bot. Have fun and be kind. "
         "Type {prefix}help to see what I can do."
     ),
-    "goodbye": "👋 Bye {name}, thanks for stopping by!",
+    "goodbye": "👋 Bye {name}! DJ da Bot says thanks for stopping by!",
     "hello": (
-        "👋 Hey {name}! Good to see you. I am {bot}, the door guy. "
+        "👋 Hey {name}! Good to see you. I am DJ da Bot, the door guy. "
         "Type {prefix}help to see what I can do."
     ),
+    "help": "🤖 DJ da Bot can do:",
+    "help_staff": "🛠️ DJ da Bot staff commands:",
+    "rules_reply": "📜 DJ da Bot room rules: {rules}",
     "say": "📢 {text}",
     "staff_only": "Only room staff can use that command.",
     "move_no_access": (
-        'I do not have access to "{room}". Ask Markk to add that room to my list.'
+        'I do not have access to "{room}". Ask Markk to add that room to DJ da Bot\'s list.'
     ),
-    "move_already_there": "I am already in {room}!",
-    "move_list": 'Say "{command} <room name>". My rooms: {rooms}.',
-    "move_guest": "Only the room owner or staff can move me to another room.",
-    "move_busy": "Hold on, I am already moving to another room.",
-    "move_cooldown": "Easy! Wait {wait}s before moving me again.",
+    "move_already_there": "DJ da Bot is already in {room}!",
+    "move_list": 'Say "{command} <room name>". DJ da Bot can go to: {rooms}.',
+    "move_guest": "Only the room owner or staff can move DJ da Bot to another room.",
+    "move_busy": "Hold on, DJ da Bot is already moving to another room.",
+    "move_cooldown": "Easy! Wait {wait}s before moving DJ da Bot again.",
     "move_arrived": (
-        "🎧 Aye! {bot} is here in {room}! Type {prefix}help to see my commands."
+        "🎧 Aye! DJ da Bot is here in {room}! Type {prefix}help to see my commands."
     ),
-    "move_failed": "I could not move to {room}. {reason} I stayed here.",
+    "move_failed": "DJ da Bot could not move to {room}. {reason} I stayed here.",
 }
 
 
@@ -140,7 +143,7 @@ class RoomEntry:
 @dataclass
 class Config:
     prefix: str = "!"
-    bot_name: str = "DJ"
+    bot_name: str = "DJ da Bot"
     designers: set[str] = field(default_factory=set)
     messages: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_MESSAGES))
     welcome_enabled: bool = True
@@ -209,7 +212,7 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
         str(name).strip().lower() for name in designers_raw if str(name).strip()
     }
 
-    bot_name = str(raw.get("bot_name", "DJ")).strip() or "DJ"
+    bot_name = str(raw.get("bot_name", "DJ da Bot")).strip() or "DJ da Bot"
 
     rooms_raw = raw.get("rooms", [])
     if not isinstance(rooms_raw, list):
@@ -466,12 +469,15 @@ class RoomBot:
         return False
 
     def _bare_greeting(self, text: str) -> str | None:
-        """Match a plain "hi" or "hello" with no prefix, like "hi DJ"."""
+        """Match a plain "hi" or "hello" with no prefix, like "hi DJ da Bot"."""
         lowered = " ".join(text.lower().split()).strip("!.,~ ")
         if not lowered:
             return None
+        bot_name = " ".join(self.config.bot_name.lower().split())
+        if bot_name and lowered.endswith(" " + bot_name):
+            lowered = lowered[: -len(bot_name)].strip()
         words = lowered.split()
-        if len(words) > 1 and words[-1] == self.config.bot_name.lower():
+        if len(words) > 1 and words[-1] == "dj":
             words = words[:-1]
         if len(words) != 1:
             return None
@@ -544,7 +550,7 @@ class RoomBot:
             for key in PUBLIC_COMMANDS
             if self.config.cmd_enabled(key)
         ]
-        for text in pack_messages("Commands:", public_items):
+        for text in pack_messages(self.config.msg("help"), public_items):
             await self.say(text)
 
         if await self.is_designer(user):
@@ -553,11 +559,13 @@ class RoomBot:
                 for key in STAFF_COMMANDS
                 if self.config.cmd_enabled(key)
             ]
-            for text in pack_messages("Staff commands:", staff_items):
+            for text in pack_messages(self.config.msg("help_staff"), staff_items):
                 await self.say(text, whisper_to=user.id)
 
     async def _cmd_rules(self, user: User, args: str, cmd: Command) -> None:
-        await self.say(f"📜 Room rules: {self.config.msg('rules')}")
+        await self.say(
+            self.config.msg("rules_reply", rules=self.config.msg("rules"))
+        )
 
     # ---- greetings: hi and hello -----------------------------------------
 
