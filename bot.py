@@ -6,7 +6,8 @@ keeps the connection alive, reconnects by itself when the link drops, and
 listens only for chat and tip events.
 
 What the bot can do: chat announcements, song request queue, vote skip,
-shoutouts, tip/thanks reactions, and staff moderation (mute, kick, ban).
+shoutouts, tip/thanks reactions, staff moderation (mute, kick, ban), and room
+hopping to the rooms listed in config.json.
 
 What the bot cannot do: the official Bot API has no music playback or audio
 control. The bot never plays or skips real music. A human DJ plays the songs
@@ -48,6 +49,7 @@ KEEPALIVE_INTERVAL = 10.0  # API requires a keepalive every 15 seconds
 FIRST_FRAME_TIMEOUT = 20.0
 READ_TIMEOUT = 30.0
 REQUEST_TIMEOUT = 10.0
+MOVE_TIMEOUT = 30.0
 
 # Reconnect pacing (seconds).
 RECONNECT_BASE_SECONDS = 2.0
@@ -80,6 +82,7 @@ STAFF_COMMANDS = [
     "skip",
     "remove",
     "clearqueue",
+    "move",
     "shoutout",
     "mute",
     "kick",
@@ -100,6 +103,7 @@ COMMAND_HELP = {
     "skip": "finish this song and start the next one (staff)",
     "remove": "<number> remove a queued song (staff)",
     "clearqueue": "empty the queue (staff)",
+    "move": "move me to another of Markk's rooms (staff, no prefix)",
     "shoutout": "<message> send a room shoutout (staff)",
     "mute": "<@user> [minutes] mute a user (staff)",
     "kick": "<@user> kick a user (staff)",
@@ -119,9 +123,16 @@ class Command:
     enabled: bool
 
 
+@dataclass(frozen=True)
+class RoomEntry:
+    name: str
+    room_id: str
+
+
 @dataclass
 class Config:
     prefix: str = "!"
+    bot_name: str = "DJ"
     designers: set[str] = field(default_factory=set)
     rules: str = "Be kind. No spam. No hate. Have fun."
     queue_limit: int = 25
@@ -130,6 +141,9 @@ class Config:
     vote_min_votes: int = 2
     vote_percent: int = 50
     vote_window: int = 90
+    move_cooldown: float = 20.0
+    move_guest_cooldown: float = 60.0
+    rooms: list[RoomEntry] = field(default_factory=list)
     commands: dict[str, Command] = field(default_factory=dict)
 
     def command(self, trigger: str) -> Command | None:
@@ -148,6 +162,20 @@ class Config:
         cmd = self.commands.get(key)
         return bool(cmd and cmd.enabled)
 
+    def find_room(self, wanted: str) -> RoomEntry | None:
+        """Find a room in the list by its name or its room ID."""
+        needle = " ".join(wanted.lower().split())
+        if not needle:
+            return None
+        compact = needle.replace(" ", "")
+        for room in self.rooms:
+            name = " ".join(room.name.lower().split())
+            if name == needle or name.replace(" ", "") == compact:
+                return room
+            if room.room_id.lower() == needle:
+                return room
+        return None
+
 
 def load_config(path: Path = CONFIG_PATH) -> Config:
     """Read config.json. Small, plain JSON that Markk can edit in any text app."""
@@ -165,6 +193,22 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
     designers = {
         str(name).strip().lower() for name in designers_raw if str(name).strip()
     }
+
+    bot_name = str(raw.get("bot_name", "DJ")).strip() or "DJ"
+
+    rooms_raw = raw.get("rooms", [])
+    if not isinstance(rooms_raw, list):
+        raise ValueError("'rooms' must be a list of {\"name\": ..., \"id\": ...} entries")
+    rooms: list[RoomEntry] = []
+    for entry in rooms_raw:
+        if not isinstance(entry, dict):
+            continue
+        raw_id = str(entry.get("id", "") or entry.get("room_id", "")).strip()
+        room_id = normalize_room_id(raw_id)
+        if not room_id:
+            continue
+        room_name = str(entry.get("name", "")).strip() or room_id
+        rooms.append(RoomEntry(name=room_name, room_id=room_id))
 
     commands_raw = raw.get("commands", {})
     if not isinstance(commands_raw, dict):
@@ -185,6 +229,10 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
     if not isinstance(votes, dict):
         votes = {}
 
+    move = raw.get("move", {})
+    if not isinstance(move, dict):
+        move = {}
+
     def _number(source: dict, key: str, default, minimum, maximum=None):
         value = source.get(key, default)
         try:
@@ -202,6 +250,7 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
 
     return Config(
         prefix=prefix,
+        bot_name=bot_name,
         designers=designers,
         rules=str(messages.get("rules", "Be kind. No spam. No hate. Have fun.")),
         queue_limit=int(_number(raw, "queue_limit", 25, 1, 200)),
@@ -210,6 +259,9 @@ def load_config(path: Path = CONFIG_PATH) -> Config:
         vote_min_votes=int(_number(votes, "min_votes", 2, 1, 100)),
         vote_percent=int(_number(votes, "percent", 50, 1, 100)),
         vote_window=int(_number(votes, "window_seconds", 90, 10, 600)),
+        move_cooldown=_number(move, "cooldown_seconds", 20, 0, 3600),
+        move_guest_cooldown=_number(move, "guest_reply_cooldown_seconds", 60, 0, 3600),
+        rooms=rooms,
         commands=commands,
     )
 
@@ -247,6 +299,20 @@ def _parse_user(raw: Any) -> User | None:
     return User(id=str(user_id), username=username)
 
 
+@dataclass
+class MoveResult:
+    ok: bool
+    reason: str = ""
+
+
+@dataclass
+class _Move:
+    old_room_id: str
+    target_room_id: str
+    future: "asyncio.Future[MoveResult]"
+    failure: str | None = None
+
+
 class BotAPI:
     """Official Highrise Bot API WebSocket client with auto-reconnect.
 
@@ -273,6 +339,7 @@ class BotAPI:
         self.rate_limits: dict[str, Any] = {}
 
         self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._ready = False
         self._send_lock = asyncio.Lock()
         self._chat_lock = asyncio.Lock()
         self._rid_counter = itertools.count(1)
@@ -280,17 +347,24 @@ class BotAPI:
         self._handler_tasks: set[asyncio.Task] = set()
         self._fatal: FatalBotError | None = None
         self._connected_at: float = 0.0
+        self._move: _Move | None = None
+        self._wake = asyncio.Event()
 
     # ---- outgoing requests ----------------------------------------------
 
     @property
     def connected(self) -> bool:
         ws = self._ws
-        return ws is not None and not ws.closed and self.my_id is not None
+        return (
+            ws is not None
+            and not ws.closed
+            and self._ready
+            and self.my_id is not None
+        )
 
     async def request(self, payload: dict, timeout: float = REQUEST_TIMEOUT) -> dict:
         ws = self._ws
-        if ws is None or ws.closed or self.my_id is None:
+        if ws is None or ws.closed or not self._ready or self.my_id is None:
             raise NotConnected("Not connected to Highrise right now.")
         rid = str(next(self._rid_counter))
         data = dict(payload)
@@ -378,39 +452,202 @@ class BotAPI:
         backoff = RECONNECT_BASE_SECONDS
         async with aiohttp.ClientSession() as session:
             while True:
+                room_id = self.room_id
+                move = self._move
+                phase = None
+                if move is not None:
+                    if room_id == move.target_room_id:
+                        phase = "move"
+                    elif room_id == move.old_room_id and move.failure is not None:
+                        phase = "return"
                 started = time.monotonic()
+                failure_reason: str | None = None
                 try:
-                    await self._run_once(session)
-                except FatalBotError:
-                    raise
-                except asyncio.CancelledError:
-                    raise
-                except aiohttp.WSServerHandshakeError as exc:
-                    if exc.status in (401, 403):
-                        log.error(
-                            "Highrise rejected the connection (HTTP %s). "
-                            "Check the API token, the room ID, and the bot's "
-                            "designer rights in the room.",
-                            exc.status,
+                    await self._run_once(session, room_id)
+                except FatalBotError as exc:
+                    current = self._move
+                    if (
+                        phase == "move"
+                        and current is not None
+                        and current.target_room_id == room_id
+                        and current.failure is None
+                    ):
+                        failure_reason = self._plain_reason(
+                            str(exc), ("Highrise stopped the bot: ",)
                         )
                     else:
-                        log.warning("Could not connect (HTTP %s).", exc.status)
+                        self._fail_move("The bot stopped.")
+                        raise
+                except asyncio.CancelledError:
+                    self._fail_move("The bot stopped.")
+                    raise
+                except aiohttp.WSServerHandshakeError as exc:
+                    failure_reason = self._plain_handshake_error(exc.status)
+                    if phase is None:
+                        self._log_handshake_error(exc.status)
                 except Exception as exc:
-                    log.warning("Connection problem: %s", exc)
+                    failure_reason = self._plain_reason(
+                        str(exc),
+                        (
+                            "Highrise refused the connection: ",
+                            "Highrise stopped the bot: ",
+                        ),
+                    )
+                    if phase is None:
+                        log.warning("Connection problem: %s", exc)
 
-                if time.monotonic() - started >= STABLE_CONNECTION_SECONDS:
+                if phase == "move" and failure_reason is not None:
+                    current = self._move
+                    if (
+                        current is not None
+                        and current.target_room_id == room_id
+                        and current.failure is None
+                    ):
+                        log.warning(
+                            "Could not enter room %s: %s. Going back to the old room.",
+                            room_id,
+                            failure_reason,
+                        )
+                        current.failure = failure_reason
+                        self.room_id = current.old_room_id
+                    # Try the old room right away, without a long wait.
+                    continue
+
+                if phase == "return" and failure_reason is not None:
+                    log.warning("Could not return to the old room yet: %s", failure_reason)
+
+                if (
+                    time.monotonic() - started >= STABLE_CONNECTION_SECONDS
+                    and failure_reason is None
+                ):
                     backoff = RECONNECT_BASE_SECONDS
+                if phase == "return":
+                    backoff = RECONNECT_BASE_SECONDS
+                if self._move is not None and self._move.failure is None:
+                    # A move was requested while the bot was between connections.
+                    backoff = min(backoff, 0.2)
                 log.info("Reconnecting in %.1f seconds...", backoff)
-                await asyncio.sleep(backoff)
+                await self._sleep_or_wake(backoff)
                 backoff = min(backoff * 1.5, RECONNECT_MAX_SECONDS)
 
-    async def _run_once(self, session: aiohttp.ClientSession) -> None:
+    async def move_to_room(
+        self, target_room_id: str, timeout: float = MOVE_TIMEOUT
+    ) -> MoveResult:
+        """Move the bot to another room and rebuild the connection there.
+
+        On success the bot is connected in the new room and the old room
+        connection is gone. On failure the bot goes back to the old room and
+        the result says why in plain words. A failed move does not raise.
+        """
+        if self._move is not None:
+            return MoveResult(False, "I am already moving to another room.")
+        loop = asyncio.get_running_loop()
+        fut: asyncio.Future[MoveResult] = loop.create_future()
+        move = _Move(
+            old_room_id=self.room_id,
+            target_room_id=target_room_id,
+            future=fut,
+        )
+        self._move = move
+        self.room_id = target_room_id
+        log.info("Leaving room %s for room %s...", move.old_room_id, target_room_id)
+        ws = self._ws
+        if ws is not None and not ws.closed:
+            await self._safe_close(ws)
+        self._wake.set()
+        try:
+            return await asyncio.wait_for(fut, timeout)
+        except asyncio.TimeoutError:
+            if self._move is move:
+                self._move = None
+            if self.room_id == target_room_id:
+                self.room_id = move.old_room_id
+                ws = self._ws
+                if ws is not None and not ws.closed:
+                    await self._safe_close(ws)
+                self._wake.set()
+            return MoveResult(
+                False,
+                "Highrise did not answer in time. Check the internet and try again.",
+            )
+
+    def _notify_joined(self, room_id: str) -> None:
+        """Tell a waiting move call that a connection attempt succeeded."""
+        move = self._move
+        if move is None:
+            return
+        if room_id == move.target_room_id:
+            self._move = None
+            if not move.future.done():
+                move.future.set_result(MoveResult(True))
+        elif room_id == move.old_room_id and move.failure is not None:
+            self._move = None
+            if not move.future.done():
+                move.future.set_result(MoveResult(False, move.failure))
+
+    def _fail_move(self, reason: str) -> None:
+        move = self._move
+        if move is not None:
+            self._move = None
+            if not move.future.done():
+                move.future.set_result(MoveResult(False, reason))
+
+    @staticmethod
+    def _plain_reason(text: str, prefixes=()) -> str:
+        if isinstance(prefixes, str):
+            prefixes = (prefixes,)
+        stripped = text.strip()
+        matched = False
+        for prefix in prefixes:
+            if stripped.startswith(prefix):
+                stripped = stripped[len(prefix):]
+                matched = True
+                break
+        stripped = stripped.strip().rstrip(".")
+        if matched and stripped:
+            return f"Highrise said no: {stripped}."
+        return "Highrise did not answer, or the internet is down."
+
+    @staticmethod
+    def _log_handshake_error(status: int) -> None:
+        if status in (401, 403):
+            log.error(
+                "Highrise rejected the connection (HTTP %s). "
+                "Check the API token, the room ID, and the bot's "
+                "designer rights in the room.",
+                status,
+            )
+        else:
+            log.warning("Could not connect (HTTP %s).", status)
+
+    @staticmethod
+    def _plain_handshake_error(status: int) -> str:
+        if status in (401, 403):
+            return "I do not have designer rights in that room, or its Room ID is wrong."
+        if status == 404:
+            return "That room was not found. Check its Room ID in my list."
+        return (
+            f"Highrise would not let me in (code {status}). "
+            "Check the Room ID and my designer rights."
+        )
+
+    async def _sleep_or_wake(self, seconds: float) -> None:
+        self._wake.clear()
+        if self._move is not None:
+            return
+        try:
+            await asyncio.wait_for(self._wake.wait(), timeout=seconds)
+        except asyncio.TimeoutError:
+            pass
+
+    async def _run_once(self, session: aiohttp.ClientSession, room_id: str) -> None:
         headers = {
-            "room-id": self.room_id,
+            "room-id": room_id,
             "api-token": self.api_token,
             "user-agent": USER_AGENT,
         }
         self._fatal = None
+        self._ready = False
         async with session.ws_connect(self._ws_url(), headers=headers) as ws:
             self._ws = ws
             try:
@@ -440,11 +677,13 @@ class BotAPI:
                 limits = meta.get("rate_limits")
                 self.rate_limits = limits if isinstance(limits, dict) else {}
                 self._connected_at = time.monotonic()
+                self._ready = True
                 log.info(
                     "Joined room '%s' as bot user %s.",
                     self.room_name or "(unknown room)",
                     self.my_id or "(unknown id)",
                 )
+                self._notify_joined(room_id)
 
                 keepalive = asyncio.create_task(self._keepalive(ws))
                 try:
@@ -472,6 +711,7 @@ class BotAPI:
             finally:
                 self._fail_pending()
                 self._ws = None
+                self._ready = False
 
     async def _keepalive(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         try:
@@ -604,6 +844,33 @@ def pack_messages(
     return messages
 
 
+def match_trigger(text: str, trigger: str) -> str | None:
+    """Return the words after a chat trigger, or None if the text does not match.
+
+    Case does not matter. "Aye DJ!" also matches "aye dj main room" and
+    "Aye DJ! main room".
+    """
+    collapsed = " ".join(text.split())
+    lowered = collapsed.lower()
+    normalized_trigger = " ".join(trigger.lower().split())
+    if not normalized_trigger:
+        return None
+    candidates = [normalized_trigger]
+    bare = normalized_trigger.rstrip("!")
+    if bare and bare != normalized_trigger:
+        candidates.append(bare)
+    for candidate in candidates:
+        if lowered == candidate:
+            return ""
+        if lowered.startswith(candidate):
+            rest_lower = lowered[len(candidate):]
+            if rest_lower and rest_lower[0] in " !,.:;-":
+                # Keep the writer's own capitals for the words after the trigger.
+                rest = collapsed[len(candidate):]
+                return rest.lstrip(" !,.:;-").strip()
+    return None
+
+
 # --------------------------------------------------------------------------
 # Bot
 # --------------------------------------------------------------------------
@@ -627,6 +894,11 @@ class RoomBot:
         self._last_shoutout_at = 0.0
         self._tip_cooldowns: dict[str, float] = {}
         self._privilege_cache: dict[str, tuple[float, bool]] = {}
+
+        # Room hopping.
+        self._moving = False
+        self._last_move_at = 0.0
+        self._guest_move_reply: dict[str, float] = {}
 
     # ---- outgoing chat ---------------------------------------------------
 
@@ -664,6 +936,12 @@ class RoomBot:
     async def handle_chat(self, user: User, message: str) -> None:
         prefix = self.config.prefix
         text = message.strip()
+        move_cmd = self.config.commands.get("move")
+        if move_cmd is not None and move_cmd.enabled:
+            move_args = match_trigger(text, move_cmd.name)
+            if move_args is not None:
+                await self._cmd_move(user, move_args, move_cmd)
+                return
         if not prefix or not text.startswith(prefix):
             return
         body = text[len(prefix):].strip()
@@ -745,10 +1023,15 @@ class RoomBot:
 
     # ---- help and rules --------------------------------------------------
 
+    def _help_item(self, key: str) -> str:
+        cmd = self.config.commands[key]
+        if key == "move":
+            return f"{cmd.name} <room name> - {COMMAND_HELP[key]}"
+        return f"{self.config.prefix}{cmd.name} - {COMMAND_HELP[key]}"
+
     async def _cmd_help(self, user: User, args: str, cmd: Command) -> None:
-        prefix = self.config.prefix
         public_items = [
-            f"{prefix}{self.config.cmd_name(key)} - {COMMAND_HELP[key]}"
+            self._help_item(key)
             for key in PUBLIC_COMMANDS
             if self.config.cmd_enabled(key)
         ]
@@ -757,7 +1040,7 @@ class RoomBot:
 
         if await self.is_designer(user):
             staff_items = [
-                f"{prefix}{self.config.cmd_name(key)} - {COMMAND_HELP[key]}"
+                self._help_item(key)
                 for key in STAFF_COMMANDS
                 if self.config.cmd_enabled(key)
             ]
@@ -988,6 +1271,85 @@ class RoomBot:
             await self.say(
                 f'🗳️ Skip vote for "{vote.track}": {len(vote.voters)}/{threshold} votes. '
                 f"Type {prefix}{cmd.name} in the next {self.config.vote_window}s."
+            )
+
+    # ---- room hopping ----------------------------------------------------
+
+    async def _cmd_move(self, user: User, args: str, cmd: Command) -> None:
+        if not await self.is_designer(user):
+            now = time.monotonic()
+            last = self._guest_move_reply.get(user.id, 0.0)
+            if now - last >= self.config.move_guest_cooldown:
+                self._guest_move_reply[user.id] = now
+                await self.say(
+                    "Only the room owner or staff can move me to another room.",
+                    whisper_to=user.id,
+                )
+            return
+        if self._moving:
+            await self.say(
+                "Hold on, I am already moving to another room.", whisper_to=user.id
+            )
+            return
+        now = time.monotonic()
+        elapsed = now - self._last_move_at
+        if elapsed < self.config.move_cooldown:
+            wait = int(math.ceil(self.config.move_cooldown - elapsed))
+            await self.say(
+                f"Easy! Wait {wait}s before moving me again.", whisper_to=user.id
+            )
+            return
+        wanted = " ".join(args.split())
+        if not wanted:
+            names = ", ".join(room.name for room in self.config.rooms)
+            if not names:
+                names = "(no rooms in my list yet)"
+            await self.say(
+                f'Say "{cmd.name} <room name>". My rooms: {names}.',
+                whisper_to=user.id,
+            )
+            return
+        room = self.config.find_room(wanted)
+        if room is None:
+            await self.say(
+                f'I do not have access to "{wanted}". '
+                "Ask Markk to add that room to my list."
+            )
+            return
+        api = self.api
+        if api is None:
+            return
+        if room.room_id == api.room_id:
+            await self.say(f"I am already in {room.name}!", whisper_to=user.id)
+            return
+
+        self._moving = True
+        self._last_move_at = time.monotonic()
+        try:
+            result = await api.move_to_room(room.room_id)
+        except Exception as exc:
+            log.warning("Move to %s failed: %s", room.name, exc)
+            result = MoveResult(
+                False, "Highrise did not answer, or the internet is down."
+            )
+        finally:
+            self._moving = False
+
+        if result.ok:
+            if self.queue:
+                queue_note = (
+                    f"My queue came with me ({len(self.queue)} song(s) waiting)."
+                )
+            else:
+                queue_note = "My queue is empty. Add songs with requests!"
+            help_name = self.config.cmd_name("help")
+            await self.say(
+                f"🎧 Aye! {self.config.bot_name} is here in {room.name}! "
+                f"{queue_note} Type {self.config.prefix}{help_name} to see my commands."
+            )
+        else:
+            await self.say(
+                f"I could not move to {room.name}. {result.reason} I stayed here."
             )
 
     # ---- fun: shoutouts, tips, thanks ------------------------------------
