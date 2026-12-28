@@ -5,7 +5,24 @@
     "MarkklsStickz"
   ],
   "messages": {
-    "rules": "1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun."
+    "rules": "1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun.",
+    "welcome": "👋 Welcome to the room, {name}! Have fun and be kind. Type {prefix}help to see what I can do.",
+    "goodbye": "👋 Bye {name}, thanks for stopping by!",
+    "hello": "👋 Hey {name}! Good to see you. I am {bot}, the door guy. Type {prefix}help to see what I can do.",
+    "say": "📢 {text}",
+    "staff_only": "Only room staff can use that command.",
+    "move_no_access": "I do not have access to \"{room}\". Ask Markk to add that room to my list.",
+    "move_already_there": "I am already in {room}!",
+    "move_list": "Say \"{command} <room name>\". My rooms: {rooms}.",
+    "move_guest": "Only the room owner or staff can move me to another room.",
+    "move_busy": "Hold on, I am already moving to another room.",
+    "move_cooldown": "Easy! Wait {wait}s before moving me again.",
+    "move_arrived": "🎧 Aye! {bot} is here in {room}! Type {prefix}help to see my commands.",
+    "move_failed": "I could not move to {room}. {reason} I stayed here."
+  },
+  "features": {
+    "welcome": true,
+    "goodbye": true
   },
   "rooms": [
     { "name": "Main Room", "id": "6acc6256a512af36fd35a968" }
@@ -14,28 +31,23 @@
     "cooldown_seconds": 20,
     "guest_reply_cooldown_seconds": 60
   },
-  "queue_limit": 25,
+  "say": {
+    "cooldown_seconds": 10
+  },
+  "rate_limit": {
+    "user_cooldown_seconds": 3
+  },
   "shoutout_cooldown_seconds": 30,
   "tip_cooldown_seconds": 15,
-  "vote_skip": {
-    "min_votes": 2,
-    "percent": 50,
-    "window_seconds": 90
-  },
   "commands": {
     "help": { "enabled": true, "name": "help" },
-    "queue": { "enabled": true, "name": "queue" },
-    "request": { "enabled": true, "name": "request" },
-    "next": { "enabled": true, "name": "next" },
-    "voteskip": { "enabled": true, "name": "voteskip" },
+    "hi": { "enabled": true, "name": "hi" },
+    "hello": { "enabled": true, "name": "hello" },
     "tip": { "enabled": true, "name": "tip" },
     "thanks": { "enabled": true, "name": "thanks" },
     "rules": { "enabled": true, "name": "rules" },
-    "nowplaying": { "enabled": true, "name": "nowplaying" },
-    "skip": { "enabled": true, "name": "skip" },
-    "remove": { "enabled": true, "name": "remove" },
-    "clearqueue": { "enabled": true, "name": "clearqueue" },
     "move": { "enabled": true, "name": "Aye DJ!" },
+    "say": { "enabled": true, "name": "say" },
     "shoutout": { "enabled": true, "name": "shoutout" },
     "mute": { "enabled": true, "name": "mute" },
     "kick": { "enabled": true, "name": "kick" },
