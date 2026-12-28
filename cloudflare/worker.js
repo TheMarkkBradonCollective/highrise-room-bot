@@ -3,9 +3,9 @@ const RULES="1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun
 const STAFF_NAMES=["markk","markklsstickz","stickzcoder.lua","stickzcoder"];
 const EMOTES={"hello":"emote-hello","wave":"emote-hello","tired":"emote-tired","angry":"emoji-angry","thumbsup":"emoji-thumbsup","thumbs-up":"emoji-thumbsup","macarena":"dance-macarena","dance":"dance-macarena"};
 const DRESS={shirt:"shirt-n_flashysuit",pants:"pants-n_starteritems2019cuffedjeansblack",shoes:"shoes-n_room12019bootsblack",glasses:"glasses-n_room32019shieldsunglassesblack",watch:"watch-n_room32019blackwatch"};
-export class BotRoomV8{
+export class BotRoomV9{
  constructor(state,env){this.state=state;this.env=env;this.ws=null;this.gen=0;this.connecting=null;this.myId=null;this.ownerId=null;this.roomName=null;this.rid=0;this.pending=new Map();this.lastChat=0;this.status="idle";this.lastError=null;this.seatStatus="unknown";this.outfit=null;this.inventory=null;this.debug={};this.botAnchor=null;this.botPos=null;this.username=null;this.outfitStatus="unknown";this.dressed=false;this.lastTick=0;this.backoffUntil=0;this.positions=new Map();this.staffCache=new Map();this.roam={on:true,step:0,nextAt:0,current:"starting"};this.mode="roam";this.roomId=null;this.homeRoomId=null;this.follow=true;this.returnHomeAt=0;this.followPoll={enabled:true,intervalSec:60,lastAt:0,lastResult:"not_run_yet",method:"dm_invite_poll+current_room_presence+webapi_probe",ownerPresent:null,ownerSeenAt:0,ownerAbsentSince:0,activeSince:Date.now(),conversationsChecked:0,messagesChecked:0,lastInviteRoomId:null,webapi:{lastAt:0,status:"not_probed",rooms:{}}};this.polling=false;this.reqChain=Promise.resolve();this.lastReqAt=0;this.cmdAt=new Map();this.lastWelcomeAt=0;this.lastTipAt=0;this.connectFails=0;this.dmDebug={conversationsJoined:0,conversationsNotJoined:0,conversationsChecked:0,messagesChecked:0,lastCommand:null,lastResult:"not_run_yet",lastError:null,lastAt:0};this.compliance={requestSpacingMs:1100,chatSpacingMs:2000,dmPollSec:60,webapiProbe:false,publicMoveEndpoints:"admin_token_required"};}
- async fetch(req){const url=new URL(req.url);this.homeRoomId=this.env.HIGHRISE_ROOM_ID;if(!this.roomId)this.roomId=await this.state.storage.get("activeRoomId")||this.homeRoomId;
+ async fetch(req){const url=new URL(req.url);if(!(await this.state.storage.get("rooms"))){await this.state.storage.put("rooms",[{id:"6ab93ab037ea12434427389f",name:"Markk room 2"},{id:"6b2ef2a69ac738a910962722",name:"Markk room 3"},{id:"6b2e2c3393a70aeea86ca3c4",name:"Markk room 4"},{id:"6add8e6bf27eae06f640bd43",name:"Markk room 5"},{id:"6acd5a8d35819bdb9e0918fa",name:"Markk room 6"},{id:"6ace06b51402ab089c59e864",name:"Markk room 7"}])}this.homeRoomId=this.env.HIGHRISE_ROOM_ID;if(!this.roomId)this.roomId=await this.state.storage.get("activeRoomId")||this.homeRoomId;
   if(url.pathname==="/rooms"||url.pathname==="/move"||url.pathname==="/home"){if(req.method!=="GET"&&(!this.env.ADMIN_TOKEN||req.headers.get("x-admin-token")!==this.env.ADMIN_TOKEN))return Response.json({ok:false,error:"admin token required"},{status:403});let body={};try{body=await req.json()}catch(e){}
    let rooms=await this.state.storage.get("rooms")||[];
    const parseRoom=v=>{if(!v)return null;v=String(v);let m=v.match(/ownedRoomId=([a-f0-9]{24})/i)||v.match(/[?&]id=([a-f0-9]{24})/i)||v.match(/^([a-f0-9]{24})$/i);return m?m[1]:null};
@@ -282,6 +282,7 @@ async sendDm(cid,text){try{await this.req({_type:"SendMessageRequest",conversati
  }
 }
 export default{
- async fetch(req,env){const id=env.BOT.idFromName("main");return env.BOT.get(id).fetch(req)},
- async scheduled(event,env,ctx){const id=env.BOT.idFromName("main");ctx.waitUntil(env.BOT.get(id).fetch("https://bot/health"))}
+ async fetch(req,env){const id=env.BOT.idFromName("mainv9");return env.BOT.get(id).fetch(req)},
+ async scheduled(event,env,ctx){const id=env.BOT.idFromName("mainv9");ctx.waitUntil(env.BOT.get(id).fetch("https://bot/health"))}
 };
+
