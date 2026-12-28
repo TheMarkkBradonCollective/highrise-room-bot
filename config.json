@@ -1,0 +1,35 @@
+{
+  "prefix": "!",
+  "designers": [
+    "Markk"
+  ],
+  "messages": {
+    "rules": "1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun."
+  },
+  "queue_limit": 25,
+  "shoutout_cooldown_seconds": 30,
+  "tip_cooldown_seconds": 15,
+  "vote_skip": {
+    "min_votes": 2,
+    "percent": 50,
+    "window_seconds": 90
+  },
+  "commands": {
+    "help": { "enabled": true, "name": "help" },
+    "queue": { "enabled": true, "name": "queue" },
+    "request": { "enabled": true, "name": "request" },
+    "next": { "enabled": true, "name": "next" },
+    "voteskip": { "enabled": true, "name": "voteskip" },
+    "tip": { "enabled": true, "name": "tip" },
+    "thanks": { "enabled": true, "name": "thanks" },
+    "rules": { "enabled": true, "name": "rules" },
+    "nowplaying": { "enabled": true, "name": "nowplaying" },
+    "skip": { "enabled": true, "name": "skip" },
+    "remove": { "enabled": true, "name": "remove" },
+    "clearqueue": { "enabled": true, "name": "clearqueue" },
+    "shoutout": { "enabled": true, "name": "shoutout" },
+    "mute": { "enabled": true, "name": "mute" },
+    "kick": { "enabled": true, "name": "kick" },
+    "ban": { "enabled": true, "name": "ban" }
+  }
+}
