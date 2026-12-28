@@ -20,7 +20,26 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import bot as bot_module  # noqa: E402
-from bot import BotAPI, FatalBotError, RoomBot, load_config  # noqa: E402
+from bot import BotAPI, FatalBotError, RoomBot, RoomEntry, load_config  # noqa: E402
+
+
+def metadata(room_name: str) -> dict:
+    return {
+        "_type": "SessionMetadata",
+        "user_id": "bot1",
+        "room_info": {"owner_id": "owner", "room_name": room_name},
+        "rate_limits": {},
+        "connection_id": "conn-test",
+    }
+
+
+def chat_event(user_id: str, username: str, message: str) -> dict:
+    return {
+        "_type": "ChatEvent",
+        "user": {"id": user_id, "username": username},
+        "message": message,
+        "whisper": False,
+    }
 
 
 class ConnectionTests(unittest.IsolatedAsyncioTestCase):
@@ -303,6 +322,125 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         bot.api = api
         self.task = asyncio.create_task(api.run())
         await asyncio.wait_for(done.wait(), timeout=5)
+
+    def move_config(self):
+        cfg = load_config(ROOT / "config.json")
+        cfg.rooms = [
+            RoomEntry(name="Old Room", room_id="room-old"),
+            RoomEntry(name="Main Room", room_id="room-main"),
+        ]
+        return cfg
+
+    async def test_move_to_another_room_reconnects_and_keeps_queue(self) -> None:
+        connections: list[str] = []
+        old_chats: list[str] = []
+        new_chats: list[str] = []
+        arrived = asyncio.Event()
+
+        async def handler(request: web.Request) -> web.WebSocketResponse:
+            room_header = request.headers.get("room-id") or ""
+            connections.append(room_header)
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            if room_header == "room-old":
+                await ws.send_json(metadata("Old Room"))
+                await ws.send_json(chat_event("alice", "Alice", "!request Song A"))
+                await ws.send_json(
+                    chat_event("owner", "OwnerMark", "Aye DJ! Main Room")
+                )
+            elif room_header == "room-main":
+                await ws.send_json(metadata("Main Room"))
+            else:
+                await ws.send_json(metadata("Unexpected Room"))
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                data = json.loads(msg.data)
+                ftype = data.get("_type")
+                if ftype == "KeepaliveRequest":
+                    await ws.send_json({"_type": "KeepaliveResponse"})
+                elif ftype == "ChatRequest":
+                    await ws.send_json({"_type": "ChatResponse", "rid": data.get("rid")})
+                    text = data.get("message", "")
+                    if room_header == "room-old":
+                        old_chats.append(text)
+                    elif room_header == "room-main":
+                        new_chats.append(text)
+                        if "DJ is here in Main Room" in text:
+                            arrived.set()
+            return ws
+
+        await self.start_server(handler)
+        bot = RoomBot(self.move_config())
+        api = BotAPI("room-old", "token-abc", bot, url=self.url)
+        bot.api = api
+        self.task = asyncio.create_task(api.run())
+
+        await asyncio.wait_for(arrived.wait(), timeout=10)
+        self.assertTrue(any("Added to the queue (#1): Song A" in m for m in old_chats))
+        self.assertTrue(any("came with me (1 song(s) waiting)" in m for m in new_chats))
+        self.assertEqual([item.song for item in bot.queue], ["Song A"])
+        self.assertEqual(api.room_id, "room-main")
+        self.assertEqual(api.room_name, "Main Room")
+        self.assertEqual(connections, ["room-old", "room-main"])
+
+    async def test_failed_move_returns_to_old_room_and_explains(self) -> None:
+        old_connections = 0
+        old_chats: list[str] = []
+        explained = asyncio.Event()
+
+        async def handler(request: web.Request) -> web.StreamResponse:
+            nonlocal old_connections
+            room_header = request.headers.get("room-id") or ""
+            if room_header == "room-main":
+                # No designer rights in the target room.
+                return web.Response(status=403, text="forbidden")
+            old_connections += 1
+            ws = web.WebSocketResponse()
+            await ws.prepare(request)
+            await ws.send_json(metadata("Old Room"))
+            if old_connections == 1:
+                await ws.send_json(
+                    chat_event("owner", "OwnerMark", "Aye DJ! Main Room")
+                )
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                data = json.loads(msg.data)
+                ftype = data.get("_type")
+                if ftype == "KeepaliveRequest":
+                    await ws.send_json({"_type": "KeepaliveResponse"})
+                elif ftype == "ChatRequest":
+                    await ws.send_json({"_type": "ChatResponse", "rid": data.get("rid")})
+                    text = data.get("message", "")
+                    old_chats.append(text)
+                    if "I could not move to Main Room." in text:
+                        explained.set()
+            return ws
+
+        await self.start_server(handler)
+        bot = RoomBot(self.move_config())
+        api = BotAPI("room-old", "token-abc", bot, url=self.url)
+        bot.api = api
+        self.task = asyncio.create_task(api.run())
+
+        await asyncio.wait_for(explained.wait(), timeout=10)
+        self.assertGreaterEqual(old_connections, 2)
+        self.assertEqual(api.room_id, "room-old")
+        self.assertEqual(api.room_name, "Old Room")
+        self.assertTrue(api.connected)
+        self.assertFalse(self.task.done())
+        joined = " || ".join(old_chats)
+        self.assertIn("designer rights", joined)
+        self.assertIn("I stayed here.", joined)
+        # The bot still answers in the old room after the failed move.
+        old_chats.clear()
+        old_connections_before = old_connections
+        await bot.on_chat(
+            bot_module.User(id="alice", username="Alice"), "!rules"
+        )
+        self.assertIn("Room rules:", " || ".join(old_chats))
+        self.assertEqual(old_connections, old_connections_before)
 
 
 if __name__ == "__main__":
