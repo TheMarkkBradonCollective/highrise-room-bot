@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -17,10 +19,13 @@ sys.path.insert(0, str(ROOT))
 
 import bot as bot_module  # noqa: E402
 from bot import (  # noqa: E402
+    ALL_COMMANDS,
+    DEFAULT_MESSAGES,
     Command,
     MoveResult,
     RoomBot,
     User,
+    fill_template,
     load_config,
     match_trigger,
     normalize_room_id,
@@ -45,7 +50,7 @@ class FakeAPI:
         self.moves: list[str] = []
         self.move_result: MoveResult | None = None
         self.move_delay = 0.0
-        self._chat_lock = __import__("asyncio").Lock()
+        self._chat_lock = asyncio.Lock()
 
     async def chat(self, message: str) -> None:
         self.chats.append(message)
@@ -86,6 +91,9 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         bot_module.CHAT_MIN_INTERVAL = 0.0
 
         self.config = load_config(ROOT / "config.json")
+        # Most tests send several commands in a row; rate limit tests turn it on.
+        self.config.user_cooldown = 0.0
+
         self.owner = User(id="owner", username="OwnerMark")
         self.mod = User(id="mod", username="ModMary")
         self.alice = User(id="alice", username="Alice")
@@ -107,97 +115,143 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
     def whispers(self) -> str:
         return " || ".join(text for _, text in self.fake.whispers)
 
-    async def test_request_queue_next_and_duplicate(self) -> None:
-        await self.bot.on_chat(self.alice, "!request Midnight City")
-        await self.bot.on_chat(self.alice, "!request midnight city")
-        await self.bot.on_chat(self.bob, "!request Song B")
-        await self.bot.on_chat(self.alice, "!queue")
-        await self.bot.on_chat(self.bob, "!next")
+    # ---- help and rules --------------------------------------------------
 
-        self.assertEqual(len(self.bot.queue), 2)
-        self.assertIn("Added to the queue (#1): Midnight City", self.chats())
-        self.assertIn("Added to the queue (#2): Song B", self.chats())
-        self.assertIn("already in the queue", self.whispers())
-        self.assertIn("Now playing: nothing set yet", self.chats())
-        self.assertIn("Up next (2):", self.chats())
-        self.assertIn("1. Midnight City (@Alice)", self.chats())
-        self.assertIn("Up next: Midnight City — requested by @Alice", self.chats())
+    async def test_help_and_rules(self) -> None:
+        await self.bot.on_chat(self.alice, "!help")
+        self.assertIn("Commands: !help - show what I can do", self.chats())
+        self.assertIn("!hi - say hi to me", self.chats())
+        self.assertIn("!hello - say hello to me", self.chats())
+        self.assertNotIn("Staff commands", self.whispers())
 
-    async def test_queue_overflow_marker(self) -> None:
-        for index in range(7):
-            await self.bot.on_chat(
-                User(id=f"u{index}", username=f"User{index}"), f"!request Song {index}"
-            )
-        await self.bot.on_chat(self.alice, "!queue")
-        self.assertIn("Up next (7):", self.chats())
-        self.assertIn("(+2 more)", self.chats())
+        await self.bot.on_chat(self.owner, "!help")
+        self.assertIn("Staff commands:", self.whispers())
+        self.assertIn("!say", self.whispers())
+        self.assertIn("Aye DJ! <room name>", self.whispers())
+        self.assertIn("!mute", self.whispers())
 
-    async def test_queue_limit(self) -> None:
-        self.config.queue_limit = 1
-        await self.bot.on_chat(self.alice, "!request First")
-        await self.bot.on_chat(self.bob, "!request Second")
-        self.assertEqual(len(self.bot.queue), 1)
-        self.assertIn("queue is full", self.whispers())
+        await self.bot.on_chat(self.alice, "!rules")
+        self.assertIn("Room rules:", self.chats())
 
-    async def test_nowplaying_and_skip_are_staff_only(self) -> None:
-        await self.bot.on_chat(self.alice, "!nowplaying Fake Song")
-        self.assertIsNone(self.bot.now_playing)
-        self.assertIn("Only room staff", self.chats())
+    # ---- greetings -------------------------------------------------------
 
-        await self.bot.on_chat(self.owner, "!nowplaying Song A")
-        self.assertEqual(self.bot.now_playing, "Song A")
-        self.assertIn("NOW PLAYING: Song A", self.chats())
+    async def test_hi_and_hello_commands(self) -> None:
+        await self.bot.on_chat(self.alice, "!hi")
+        self.assertIn("Hey Alice! Good to see you. I am DJ, the door guy.", self.chats())
+        await self.bot.on_chat(self.bob, "!hello")
+        self.assertIn("Hey Bob! Good to see you.", self.chats())
 
-        await self.bot.on_chat(self.alice, "!request Song B")
-        await self.bot.on_chat(self.alice, "!skip")
-        self.assertEqual(self.bot.now_playing, "Song A")
+    async def test_plain_hi_and_hello_without_prefix(self) -> None:
+        await self.bot.on_chat(self.alice, "hi")
+        self.assertIn("Hey Alice!", self.chats())
+        await self.bot.on_chat(self.bob, "hello DJ!")
+        self.assertIn("Hey Bob!", self.chats())
+        await self.bot.on_chat(self.mod, "hey dj")
+        self.assertIn("Hey ModMary!", self.chats())
+        before = len(self.fake.chats)
+        await self.bot.on_chat(self.alice, "hi there everyone")
+        self.assertEqual(len(self.fake.chats), before)
+        await self.bot.on_chat(self.alice, "just chatting")
+        self.assertEqual(len(self.fake.chats), before)
 
-        await self.bot.on_chat(self.owner, "!skip")
-        self.assertEqual(self.bot.now_playing, "Song B")
-        self.assertEqual(len(self.bot.queue), 0)
-        self.assertIn('skipped "Song A"', self.chats())
-        self.assertIn("Now playing: Song B — requested by @Alice", self.chats())
+    async def test_rate_limit_stops_one_person_spamming(self) -> None:
+        self.config.user_cooldown = 3.0
+        await self.bot.on_chat(self.alice, "!hi")
+        await self.bot.on_chat(self.alice, "!hello")
+        await self.bot.on_chat(self.alice, "hi")
+        await self.bot.on_chat(self.alice, "!help")
+        self.assertEqual(len(self.fake.chats), 1)
+        self.assertEqual(self.fake.whispers, [])
+        # Another person is not blocked by Alice's limit.
+        await self.bot.on_chat(self.bob, "!hi")
+        self.assertEqual(len(self.fake.chats), 2)
+        # After the short wait, Alice can talk to DJ again.
+        self.config.user_cooldown = 0.05
+        self.bot._user_reply_at.clear()
+        await self.bot.on_chat(self.alice, "!hi")
+        await asyncio.sleep(0.06)
+        await self.bot.on_chat(self.alice, "!rules")
+        self.assertIn("Room rules:", self.chats())
 
-        await self.bot.on_chat(self.owner, "!skip")
-        self.assertIsNone(self.bot.now_playing)
-        self.assertIn("Queue is empty", self.chats())
+    async def test_rate_limit_does_not_block_staff_commands(self) -> None:
+        self.config.user_cooldown = 60.0
+        self.config.say_cooldown = 0.0
+        await self.bot.on_chat(self.owner, "!say First")
+        await self.bot.on_chat(self.owner, "!say Second")
+        self.assertIn("📢 First", self.chats())
+        self.assertIn("📢 Second", self.chats())
 
-    async def test_moderator_privilege_allows_staff_command(self) -> None:
-        await self.bot.on_chat(self.alice, "!request Song B")
-        await self.bot.on_chat(self.mod, "!clearqueue")
-        self.assertEqual(len(self.bot.queue), 0)
-        self.assertIn("Queue cleared by @ModMary", self.chats())
+    async def test_disabled_hi_command(self) -> None:
+        self.config.commands["hi"] = Command("hi", "hi", False)
+        await self.bot.on_chat(self.alice, "hi")
+        await self.bot.on_chat(self.alice, "!hi")
+        self.assertEqual(self.fake.chats, [])
 
-    async def test_remove_command(self) -> None:
-        await self.bot.on_chat(self.alice, "!request One")
-        await self.bot.on_chat(self.bob, "!request Two")
-        await self.bot.on_chat(self.owner, "!remove 1")
-        self.assertEqual([item.song for item in self.bot.queue], ["Two"])
-        self.assertIn('Removed "One"', self.chats())
-        await self.bot.on_chat(self.owner, "!remove 9")
-        self.assertIn("There is no song #9", self.whispers())
+    # ---- welcome and goodbye ---------------------------------------------
 
-    async def test_vote_skip_passes_and_does_not_fake_audio(self) -> None:
-        await self.bot.on_chat(self.owner, "!nowplaying Song A")
-        await self.bot.on_chat(self.alice, "!request Song B")
+    async def test_welcome_message_on_join(self) -> None:
+        newbie = User(id="new1", username="NewGuy")
+        await self.bot.on_user_join(newbie)
+        self.assertIn(
+            "Welcome to the room, NewGuy! Have fun and be kind. "
+            "Type !help to see what I can do.",
+            self.chats(),
+        )
 
-        await self.bot.on_chat(self.alice, "!voteskip")
-        self.assertIn('Skip vote for "Song A": 1/2 votes', self.chats())
+    async def test_welcome_skips_the_bot_itself_and_can_be_turned_off(self) -> None:
+        await self.bot.on_user_join(self.bot_user)
+        self.assertEqual(self.fake.chats, [])
+        self.config.welcome_enabled = False
+        await self.bot.on_user_join(User(id="new1", username="NewGuy"))
+        self.assertEqual(self.fake.chats, [])
 
-        await self.bot.on_chat(self.alice, "!voteskip")
-        self.assertIn("already voted", self.whispers())
+    async def test_goodbye_message_on_leave(self) -> None:
+        await self.bot.on_user_leave(User(id="old1", username="OldPal"))
+        self.assertIn("Bye OldPal, thanks for stopping by!", self.chats())
 
-        await self.bot.on_chat(self.bob, "!voteskip")
-        self.assertIn("Vote passed", self.chats())
-        self.assertIn("DJ, please skip it!", self.chats())
-        self.assertIn("Up next: Song B", self.chats())
-        # The bot cannot skip real audio, so its own state stays the same.
-        self.assertEqual(self.bot.now_playing, "Song A")
-        self.assertEqual(len(self.bot.queue), 1)
+    async def test_goodbye_can_be_turned_off_and_skips_the_bot(self) -> None:
+        await self.bot.on_user_leave(self.bot_user)
+        self.assertEqual(self.fake.chats, [])
+        self.config.goodbye_enabled = False
+        await self.bot.on_user_leave(User(id="old1", username="OldPal"))
+        self.assertEqual(self.fake.chats, [])
 
-    async def test_vote_skip_without_song(self) -> None:
-        await self.bot.on_chat(self.alice, "!voteskip")
-        self.assertIn("nothing to skip", self.whispers())
+    async def test_welcome_failure_does_not_crash(self) -> None:
+        async def boom(*args, **kwargs):
+            raise RuntimeError("network down")
+
+        self.fake.chat = boom  # type: ignore[method-assign]
+        await self.bot.on_user_join(User(id="new1", username="NewGuy"))
+        await self.bot.on_user_leave(User(id="old1", username="OldPal"))
+
+    # ---- staff say -------------------------------------------------------
+
+    async def test_say_is_staff_only_and_has_cooldown(self) -> None:
+        await self.bot.on_chat(self.alice, "!say hello all")
+        self.assertEqual(self.fake.chats, [])
+        self.assertIn("Only room staff can use that command.", self.whispers())
+
+        await self.bot.on_chat(self.owner, "!say Big event at 8!")
+        self.assertIn("📢 Big event at 8!", self.chats())
+
+        before = len(self.fake.chats)
+        await self.bot.on_chat(self.owner, "!say Again")
+        self.assertEqual(len(self.fake.chats), before)
+        self.assertIn("Wait", self.whispers())
+
+        self.bot._last_say_at = 0.0
+        await self.bot.on_chat(self.owner, "!say Again")
+        self.assertIn("📢 Again", self.chats())
+
+        await self.bot.on_chat(self.owner, "!say")
+        self.assertIn("Type !say <text>", self.whispers())
+
+    async def test_say_works_for_config_designer_name(self) -> None:
+        markk = User(id="markk-id", username="MarkklsStickz")
+        await self.bot.on_chat(markk, "!say Hey room")
+        self.assertIn("📢 Hey room", self.chats())
+
+    # ---- fun: tips, thanks, shoutouts ------------------------------------
 
     async def test_tip_thanks_and_tip_event(self) -> None:
         await self.bot.on_chat(self.alice, "!tip @Bob great set")
@@ -243,6 +297,8 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.fake.chats), before)
         self.assertIn("Shoutout cooldown", self.whispers())
 
+    # ---- moderation ------------------------------------------------------
+
     async def test_moderation_commands(self) -> None:
         await self.bot.on_chat(self.alice, "!mute @Bob")
         self.assertEqual(self.fake.moderation, [])
@@ -281,63 +337,125 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         await self.bot.on_chat(self.owner, "!kick @Bob")
         self.assertIn("could not kick @Bob", self.whispers())
 
-    async def test_help_and_rules(self) -> None:
-        await self.bot.on_chat(self.alice, "!help")
-        self.assertIn("Commands: !help - show commands", self.chats())
-        self.assertNotIn("Staff commands", self.whispers())
+    # ---- music features are gone -----------------------------------------
 
-        await self.bot.on_chat(self.owner, "!help")
-        self.assertIn("Staff commands:", self.whispers())
-        self.assertIn("!mute", self.whispers())
+    async def test_music_commands_are_removed(self) -> None:
+        for key in (
+            "queue",
+            "request",
+            "next",
+            "voteskip",
+            "nowplaying",
+            "skip",
+            "remove",
+            "clearqueue",
+        ):
+            self.assertNotIn(key, ALL_COMMANDS)
+            self.assertNotIn(key, self.config.commands)
+        for message in (
+            "!request Song A",
+            "!queue",
+            "!next",
+            "!voteskip",
+            "!nowplaying Song A",
+            "!skip",
+            "!remove 1",
+            "!clearqueue",
+        ):
+            await self.bot.on_chat(self.owner, message)
+            await self.bot.on_chat(self.alice, message)
+        self.assertEqual(self.fake.chats, [])
+        self.assertEqual(self.fake.whispers, [])
+        joined = " ".join(self.fake.chats).lower()
+        self.assertNotIn("now playing", joined)
+        self.assertNotIn("queue", joined)
 
-        await self.bot.on_chat(self.alice, "!rules")
-        self.assertIn("Room rules:", self.chats())
+    # ---- config, messages, triggers --------------------------------------
 
     async def test_rename_disable_and_prefix(self) -> None:
         cfg = copy.deepcopy(self.config)
-        cfg.commands["request"] = Command("request", "sr", True)
+        cfg.commands["hi"] = Command("hi", "yo", True)
         cfg.commands["tip"] = Command("tip", "tip", False)
-        cfg.commands["queue"] = Command("queue", "q", True)
+        cfg.commands["rules"] = Command("rules", "r", True)
         cfg.prefix = "?"
         bot = RoomBot(cfg, self.fake)
 
-        await bot.on_chat(self.alice, "?sr Song A")
-        self.assertEqual(len(bot.queue), 1)
+        await bot.on_chat(self.alice, "?yo")
+        self.assertIn("Hey Alice!", self.chats())
 
-        await bot.on_chat(self.alice, "!request Song B")
-        await bot.on_chat(self.alice, "?request Song B")
-        self.assertEqual(len(bot.queue), 1)
+        await bot.on_chat(self.alice, "!hi")
+        self.assertEqual(len(self.fake.chats), 1)
 
         await bot.on_chat(self.alice, "?tip @Bob")
         self.assertEqual(self.fake.reactions, [])
 
-        await bot.on_chat(self.alice, "?q")
-        self.assertIn("Up next (1):", self.chats())
+        await bot.on_chat(self.alice, "?r")
+        self.assertIn("Room rules:", self.chats())
 
-    async def test_ignored_messages_and_errors(self) -> None:
-        before = (len(self.fake.chats), len(self.fake.whispers))
-        await self.bot.on_chat(self.alice, "just chatting")
-        await self.bot.on_chat(self.alice, "!")
-        await self.bot.on_chat(self.alice, "!unknowncommand")
-        self.assertEqual((len(self.fake.chats), len(self.fake.whispers)), before)
+    async def test_messages_are_editable_in_config(self) -> None:
+        raw = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+        raw["messages"]["welcome"] = "Yo {name}, welcome to Markk's place! {bot} says hi."
+        raw["messages"]["hello"] = "What's good {name}?"
+        raw["messages"]["goodbye"] = "Later {name}!"
+        raw["features"]["goodbye"] = False
+        raw["rate_limit"]["user_cooldown_seconds"] = 7
+        raw["say"]["cooldown_seconds"] = 4
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text(json.dumps(raw), encoding="utf-8")
+            cfg = load_config(path)
+        self.assertEqual(cfg.user_cooldown, 7.0)
+        self.assertEqual(cfg.say_cooldown, 4.0)
+        self.assertTrue(cfg.welcome_enabled)
+        self.assertFalse(cfg.goodbye_enabled)
+        bot = RoomBot(cfg, self.fake)
+        await bot.on_user_join(User(id="n1", username="NewGuy"))
+        self.assertIn("Yo NewGuy, welcome to Markk's place! DJ says hi.", self.chats())
+        await bot.on_chat(self.alice, "!hi")
+        self.assertIn("What's good Alice?", self.chats())
+        await bot.on_user_leave(User(id="o1", username="OldPal"))
+        self.assertNotIn("Later OldPal!", self.chats())
 
-        # A failing Highrise call is reported, but it does not raise.
-        async def boom(*args, **kwargs):
-            raise RuntimeError("network down")
+    def test_fill_template_ignores_stray_braces(self) -> None:
+        self.assertEqual(fill_template("Hi {name} {unknown}", name="Sam"), "Hi Sam {unknown}")
+        self.assertEqual(fill_template("No placeholders", name="Sam"), "No placeholders")
+        self.assertTrue(DEFAULT_MESSAGES["welcome"].startswith("👋"))
 
-        self.fake.chat = boom  # type: ignore[method-assign]
-        await self.bot.on_chat(self.alice, "!rules")
+    def test_config_defaults_and_validation(self) -> None:
+        self.assertEqual(self.config.prefix, "!")
+        self.assertIn("markklsstickz", self.config.designers)
+        self.assertNotIn("markk", self.config.designers)
+        self.assertEqual(self.config.cmd_name("hi"), "hi")
+        self.assertEqual(self.config.cmd_name("hello"), "hello")
+        self.assertEqual(self.config.bot_name, "DJ")
+        main = self.config.find_room("Main Room")
+        self.assertIsNotNone(main)
+        self.assertEqual(main.room_id, "6acc6256a512af36fd35a968")
+        self.assertEqual(self.config.find_room("main  room"), main)
+        self.assertEqual(self.config.find_room("mainroom"), main)
+        self.assertEqual(self.config.find_room("6acc6256a512af36fd35a968"), main)
+        self.assertIsNone(self.config.find_room("Nowhere"))
+        self.assertEqual(self.config.commands["move"].name, "Aye DJ!")
+        self.assertTrue(self.config.commands["move"].enabled)
+        self.assertEqual(self.config.move_cooldown, 20)
+        self.assertEqual(self.config.move_guest_cooldown, 60)
+        fresh = load_config(ROOT / "config.json")
+        self.assertTrue(fresh.welcome_enabled)
+        self.assertTrue(fresh.goodbye_enabled)
+        self.assertEqual(fresh.user_cooldown, 3)
+        self.assertEqual(fresh.say_cooldown, 10)
+        self.assertEqual(
+            self.config.msg("hello", name="Sam"),
+            DEFAULT_MESSAGES["hello"].replace("{name}", "Sam")
+            .replace("{prefix}", "!")
+            .replace("{bot}", "DJ"),
+        )
 
-    async def test_chat_rate_limit_and_length(self) -> None:
-        bot_module.CHAT_MIN_INTERVAL = 0.05
-        await self.bot.say("x" * 500)
-        self.assertEqual(len(self.fake.chats[-1]), 200)
-        await self.bot.say("second")
-        self.assertEqual(len(self.fake.chats), 2)
-
-    async def test_room_bot_handles_unexpected_error(self) -> None:
-        self.bot.handle_chat = None  # type: ignore[assignment]
-        await self.bot.on_chat(self.alice, "!help")  # must not raise
+        with self.assertRaises(ValueError):
+            with tempfile.TemporaryDirectory() as tmp:
+                bad = Path(tmp) / "bad.json"
+                bad.write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
+                load_config(bad)
 
     def test_normalize_room_id(self) -> None:
         self.assertEqual(
@@ -353,34 +471,6 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             "641b78a7ad0857b5099f55b6",
         )
 
-    def test_config_defaults_and_validation(self) -> None:
-        self.assertEqual(self.config.prefix, "!")
-        self.assertEqual(self.config.vote_window, 90)
-        self.assertIn("markklsstickz", self.config.designers)
-        self.assertNotIn("markk", self.config.designers)
-        self.assertEqual(self.config.cmd_name("request"), "request")
-        self.assertEqual(self.config.bot_name, "DJ")
-        main = self.config.find_room("Main Room")
-        self.assertIsNotNone(main)
-        self.assertEqual(main.room_id, "6acc6256a512af36fd35a968")
-        self.assertEqual(self.config.find_room("main  room"), main)
-        self.assertEqual(self.config.find_room("mainroom"), main)
-        self.assertEqual(self.config.find_room("6acc6256a512af36fd35a968"), main)
-        self.assertIsNone(self.config.find_room("Nowhere"))
-        self.assertEqual(self.config.commands["move"].name, "Aye DJ!")
-        self.assertTrue(self.config.commands["move"].enabled)
-        self.assertEqual(self.config.move_cooldown, 20)
-        self.assertEqual(self.config.move_guest_cooldown, 60)
-
-        with self.assertRaises(ValueError):
-            import json
-            import tempfile
-
-            with tempfile.TemporaryDirectory() as tmp:
-                bad = Path(tmp) / "bad.json"
-                bad.write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
-                load_config(bad)
-
     def test_match_trigger(self) -> None:
         self.assertEqual(match_trigger("Aye DJ! Main Room", "Aye DJ!"), "Main Room")
         self.assertEqual(match_trigger("aye dj! main room", "Aye DJ!"), "main room")
@@ -391,14 +481,16 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(match_trigger("hello Aye DJ!", "Aye DJ!"))
         self.assertIsNone(match_trigger("anything", ""))
 
-    async def test_move_command_follows_to_listed_room_and_keeps_queue(self) -> None:
-        await self.bot.on_chat(self.alice, "!request Song A")
+    # ---- room hopping ----------------------------------------------------
+
+    async def test_move_command_follows_to_listed_room(self) -> None:
         await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
         self.assertEqual(self.fake.moves, ["6acc6256a512af36fd35a968"])
         self.assertEqual(self.fake.room_id, "6acc6256a512af36fd35a968")
-        self.assertIn("DJ is here in Main Room!", self.chats())
-        self.assertIn("came with me (1 song(s) waiting)", self.chats())
-        self.assertEqual([item.song for item in self.bot.queue], ["Song A"])
+        self.assertIn(
+            "Aye! DJ is here in Main Room! Type !help to see my commands.",
+            self.chats(),
+        )
 
     async def test_move_command_matches_by_id_and_ignores_case(self) -> None:
         await self.bot.on_chat(self.owner, "aye dj! main room")
@@ -443,13 +535,11 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.fake.move_result = MoveResult(
             False, "I do not have designer rights in that room, or its Room ID is wrong."
         )
-        await self.bot.on_chat(self.alice, "!request Song A")
         await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
         self.assertEqual(self.fake.room_id, "room-old")
         self.assertIn("I could not move to Main Room.", self.chats())
         self.assertIn("designer rights", self.chats())
         self.assertIn("I stayed here.", self.chats())
-        self.assertEqual([item.song for item in self.bot.queue], ["Song A"])
         # The bot keeps working in the old room after a failed move.
         await self.bot.on_chat(self.alice, "!rules")
         self.assertIn("Room rules:", self.chats())
@@ -492,6 +582,33 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         bot2 = RoomBot(cfg2, fake2)
         await bot2.on_chat(self.owner, "Aye DJ! Main Room")
         self.assertEqual(fake2.moves, [])
+
+    # ---- safety ----------------------------------------------------------
+
+    async def test_ignored_messages_and_errors(self) -> None:
+        before = (len(self.fake.chats), len(self.fake.whispers))
+        await self.bot.on_chat(self.alice, "just chatting")
+        await self.bot.on_chat(self.alice, "!")
+        await self.bot.on_chat(self.alice, "!unknowncommand")
+        self.assertEqual((len(self.fake.chats), len(self.fake.whispers)), before)
+
+        # A failing Highrise call is reported, but it does not raise.
+        async def boom(*args, **kwargs):
+            raise RuntimeError("network down")
+
+        self.fake.chat = boom  # type: ignore[method-assign]
+        await self.bot.on_chat(self.alice, "!rules")
+
+    async def test_chat_rate_limit_and_length(self) -> None:
+        bot_module.CHAT_MIN_INTERVAL = 0.05
+        await self.bot.say("x" * 500)
+        self.assertEqual(len(self.fake.chats[-1]), 200)
+        await self.bot.say("second")
+        self.assertEqual(len(self.fake.chats), 2)
+
+    async def test_room_bot_handles_unexpected_error(self) -> None:
+        self.bot.handle_chat = None  # type: ignore[assignment]
+        await self.bot.on_chat(self.alice, "!help")  # must not raise
 
 
 if __name__ == "__main__":
