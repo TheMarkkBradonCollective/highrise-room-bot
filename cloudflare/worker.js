@@ -1,6 +1,6 @@
 // Highrise Room Bot — Cloudflare Durable Object port of bot.py (core commands)
 const RULES="1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun.";
-export class BotRoom {
+export class BotRoomV2 {
   constructor(state,env){this.state=state;this.env=env;this.ws=null;this.myId=null;this.ownerId=null;this.roomName=null;this.rid=0;this.pending=new Map();this.lastChat=0;this.status="idle";this.lastError=null;this.seatStatus="unknown";this.outfit=null;this.inventory=null;this.botAnchor=null;this.lastSeatTry=0;}
   async fetch(req){ const url=new URL(req.url); await this.ensure(); const q=await this.state.storage.get("queue")||[]; const np=await this.state.storage.get("nowPlaying")||null;
     const seat=await this.getSeat(); return Response.json({ok:true,bot:"DJ",username:"StickzDJBot",role:"door guy",status:this.status,connected:!!this.ws,room:this.roomName,nowPlaying:np,queue:q.length,seat:{saved:!!seat,status:this.seatStatus,botSitting:!!(seat&&this.botAnchor&&this.botAnchor.entity_id===seat.entity_id&&this.botAnchor.anchor_ix===seat.anchor_ix)},missing:[!this.env.HIGHRISE_API_TOKEN&&"HIGHRISE_API_TOKEN",!this.env.HIGHRISE_ROOM_ID&&"HIGHRISE_ROOM_ID"].filter(Boolean),lastError:this.lastError,outfit:this.outfit,inventoryCount:this.inventory?this.inventory.length:null}); }
