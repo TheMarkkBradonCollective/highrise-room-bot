@@ -1,24 +1,27 @@
 {
   "prefix": "!",
-  "bot_name": "DJ",
+  "bot_name": "DJ da Bot",
   "designers": [
     "MarkklsStickz"
   ],
   "messages": {
     "rules": "1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun.",
-    "welcome": "👋 Welcome to the room, {name}! Have fun and be kind. Type {prefix}help to see what I can do.",
-    "goodbye": "👋 Bye {name}, thanks for stopping by!",
-    "hello": "👋 Hey {name}! Good to see you. I am {bot}, the door guy. Type {prefix}help to see what I can do.",
+    "welcome": "👋 Welcome to the room, {name}! I am DJ da Bot. Have fun and be kind. Type {prefix}help to see what I can do.",
+    "goodbye": "👋 Bye {name}! DJ da Bot says thanks for stopping by!",
+    "hello": "👋 Hey {name}! Good to see you. I am DJ da Bot, the door guy. Type {prefix}help to see what I can do.",
+    "help": "🤖 DJ da Bot can do:",
+    "help_staff": "🛠️ DJ da Bot staff commands:",
+    "rules_reply": "📜 DJ da Bot room rules: {rules}",
     "say": "📢 {text}",
     "staff_only": "Only room staff can use that command.",
-    "move_no_access": "I do not have access to \"{room}\". Ask Markk to add that room to my list.",
-    "move_already_there": "I am already in {room}!",
-    "move_list": "Say \"{command} <room name>\". My rooms: {rooms}.",
-    "move_guest": "Only the room owner or staff can move me to another room.",
-    "move_busy": "Hold on, I am already moving to another room.",
-    "move_cooldown": "Easy! Wait {wait}s before moving me again.",
-    "move_arrived": "🎧 Aye! {bot} is here in {room}! Type {prefix}help to see my commands.",
-    "move_failed": "I could not move to {room}. {reason} I stayed here."
+    "move_no_access": "I do not have access to \"{room}\". Ask Markk to add that room to DJ da Bot's list.",
+    "move_already_there": "DJ da Bot is already in {room}!",
+    "move_list": "Say \"{command} <room name>\". DJ da Bot can go to: {rooms}.",
+    "move_guest": "Only the room owner or staff can move DJ da Bot to another room.",
+    "move_busy": "Hold on, DJ da Bot is already moving to another room.",
+    "move_cooldown": "Easy! Wait {wait}s before moving DJ da Bot again.",
+    "move_arrived": "🎧 Aye! DJ da Bot is here in {room}! Type {prefix}help to see my commands.",
+    "move_failed": "DJ da Bot could not move to {room}. {reason} I stayed here."
   },
   "features": {
     "welcome": true,

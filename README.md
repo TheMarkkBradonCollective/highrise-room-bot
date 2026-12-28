@@ -1,22 +1,22 @@
-# Highrise Room Bot — DJ the Door Guy
+# Highrise Room Bot — DJ da Bot, the Door Guy
 
-A friendly door-man bot for Markk's rooms in **Highrise**. The bot is called **DJ** (its Highrise bot name is StickzDJBot). It joins a room as its own avatar, welcomes people, says goodbye when they leave, answers simple commands, helps with light moderation, and moves between Markk's rooms when Markk (or room staff) calls it.
+A friendly door-man bot for Markk's rooms in **Highrise**. The bot is called **DJ da Bot** (its Highrise bot name is StickzDJBot). It joins a room as its own avatar, welcomes people, says goodbye when they leave, answers simple commands, helps with light moderation, and moves between Markk's rooms when Markk (or room staff) calls it.
 
 It uses only the official Highrise Bot API (over a secure WebSocket).
 
-## What DJ can do
+## What DJ da Bot can do
 
-- **Welcome new people:** when someone joins the room, DJ posts a friendly greeting with their name.
-- **Say goodbye:** when someone leaves, DJ posts a short friendly goodbye with their name.
-- **Room commands:** `!help`, `!hi`, `!hello`, `!rules`, plus `!tip` / `!thanks` cheers with a heart reaction. People can also just type `hi` or `hello` (or `hi DJ`) with no prefix.
-- **Staff announcements:** room staff can type `!say <text>` and DJ says it out loud for the room.
-- **Room hopping:** staff say `Aye DJ! <room name>` and DJ moves to another of Markk's rooms.
+- **Welcome new people:** when someone joins the room, DJ da Bot posts a friendly greeting with their name.
+- **Say goodbye:** when someone leaves, DJ da Bot posts a short friendly goodbye with their name.
+- **Room commands:** `!help`, `!hi`, `!hello`, `!rules`, plus `!tip` / `!thanks` cheers with a heart reaction. People can also just type `hi` or `hello` (or `hi DJ da Bot`) with no prefix.
+- **Staff announcements:** room staff can type `!say <text>` and DJ da Bot says it out loud for the room.
+- **Room hopping:** staff say `Aye DJ! <room name>` and DJ da Bot moves to another of Markk's rooms.
 - **Moderation:** room staff can mute, kick, and ban users, and send `!shoutout <message>`.
 - **Easy to change:** every command and every message can be renamed, edited, or turned off in one small file, `config.json`.
 
-## What DJ cannot do (read this)
+## What DJ da Bot cannot do (read this)
 
-The official Highrise Bot API has **no music control**. DJ cannot play songs, queue songs, stream audio, or press skip in a music player. DJ does not do any music features. A human DJ plays songs in the room's own music player.
+The official Highrise Bot API has **no music control**. DJ da Bot cannot play songs, queue songs, stream audio, or press skip in a music player. DJ da Bot does not do any music features. A human DJ plays songs in the room's own music player.
 
 The bot can also be in only **one room at a time**. "Aye DJ!" moves it; it does not clone itself everywhere.
 
@@ -25,7 +25,7 @@ The bot can also be in only **one room at a time**. "Aye DJ!" moves it; it does 
 - A Highrise account that can create bots. Not every account can. Highrise decides this; support cannot turn it on by hand.
 - Your bot's **API token** (from the Highrise Creator Dashboard).
 - Your **starting room ID** (from the room's share link). This one goes in `.env`.
-- A **room list** in `config.json` with every room DJ may move to.
+- A **room list** in `config.json` with every room DJ da Bot may move to.
 - The bot added to each room in the dashboard **and** designer rights in each room in the game.
 - A computer or server that **stays on**. The bot must stay running to stay in the room. If the computer sleeps or the window closes, the bot leaves the room.
 
@@ -51,7 +51,7 @@ Your main room (`6acc6256a512af36fd35a968`) is already in the room list in `conf
 
 ### Step 3: Add StickzDJBot to each room and give it designer rights
 
-DJ must be added to the room and be a designer there to join it. Do this for **every room** in your list:
+DJ da Bot must be added to the room and be a designer there to join it. Do this for **every room** in your list:
 
 1. Open <https://create.highrise.game/dashboard/my-rooms> and log in.
 2. Open the room and add your bot (StickzDJBot) to that room.
@@ -61,7 +61,7 @@ DJ must be added to the room and be a designer there to join it. Do this for **e
 6. Tap **Add user** and pick your bot.
 7. Tap **Make Designer**.
 
-If you skip this, DJ cannot enter that room. `Aye DJ!` to that room will fail and DJ will stay in the room it was already in.
+If you skip this, DJ da Bot cannot enter that room. `Aye DJ!` to that room will fail and DJ da Bot will stay in the room it was already in.
 
 ### Step 4: Run the bot
 
@@ -83,7 +83,7 @@ Do this on a computer with **Python 3.10 or newer** installed. (Android cannot k
    HIGHRISE_ROOM_ID=your room id or share link here
    ```
 
-   `HIGHRISE_ROOM_ID` is the room where DJ starts (usually your main room). Do **not** add quotes. Do **not** share this file. It is already in `.gitignore`, so git will not upload it.
+   `HIGHRISE_ROOM_ID` is the room where DJ da Bot starts (usually your main room). Do **not** add quotes. Do **not** share this file. It is already in `.gitignore`, so git will not upload it.
 
 6. Start the bot:
 
@@ -101,41 +101,41 @@ The default prefix is `!`. You can change the prefix and every command name in `
 
 | Command | Who | What it does |
 | --- | --- | --- |
-| `!help` | Everyone | Lists what DJ can do. Staff also get the staff list in a whisper. |
-| `!hi` or `hi` | Everyone | DJ says hi back. `!hello`, `hello`, `hey`, `hi DJ` also work. |
+| `!help` | Everyone | Lists what DJ da Bot can do. Staff also get the staff list in a whisper. |
+| `!hi` or `hi` | Everyone | DJ da Bot says hi back. `!hello`, `hello`, `hey`, `hi DJ da Bot` also work. |
 | `!hello` | Everyone | Same as `!hi`. |
 | `!rules` | Everyone | Shows the room rules from `config.json`. |
 | `!tip <@user> [reason]` | Everyone | Sends a tip cheer and a heart reaction. |
 | `!thanks <@user> [reason]` | Everyone | Sends a thanks cheer and a heart reaction. |
-| `!say <text>` | Staff | DJ says your text out loud for the room. |
-| `Aye DJ! <room name>` | Staff | Moves DJ to that room from the list in `config.json`. |
+| `!say <text>` | Staff | DJ da Bot says your text out loud for the room. |
+| `Aye DJ! <room name>` | Staff | Moves DJ da Bot to that room from the list in `config.json`. |
 | `!shoutout <message>` | Staff | Sends a room shoutout (has a cooldown). |
 | `!mute <@user> [minutes]` | Staff | Mutes a user. Default is 10 minutes. |
 | `!kick <@user>` | Staff | Kicks a user from the room. |
 | `!ban <@user>` | Staff | Bans a user from the room. |
 
-**Who is staff?** The room owner, room designers, room moderators, and any Highrise username listed under `"designers"` in `config.json` (currently `MarkklsStickz`). Names are not case-sensitive. The bot never mutes, kicks, or bans the room owner or listed designers. Staff can also move DJ and use `!say`.
+**Who is staff?** The room owner, room designers, room moderators, and any Highrise username listed under `"designers"` in `config.json` (currently `MarkklsStickz`). Names are not case-sensitive. The bot never mutes, kicks, or bans the room owner or listed designers. Staff can also move DJ da Bot and use `!say`.
 
 The bot also says thank you with a heart reaction when someone tips the bot with Highrise gold. Tipping the bot is optional and sends gold to the bot's own wallet.
 
-**Spam protection:** each person gets only one reply from DJ's public commands (`!help`, `!hi`, `!hello`, `!rules`, `!tip`, `!thanks`) every 3 seconds. Change this with `"user_cooldown_seconds"` under `"rate_limit"`. `!say` has its own 10-second cooldown for staff. The bot also sends at most about one chat message per second, as the Highrise API asks.
+**Spam protection:** each person gets only one reply from DJ da Bot's public commands (`!help`, `!hi`, `!hello`, `!rules`, `!tip`, `!thanks`) every 3 seconds. Change this with `"user_cooldown_seconds"` under `"rate_limit"`. `!say` has its own 10-second cooldown for staff. The bot also sends at most about one chat message per second, as the Highrise API asks.
 
 ## Welcome and goodbye messages
 
-DJ listens for the real Highrise join and leave events (`UserJoinedEvent` and `UserLeftEvent`).
+DJ da Bot listens for the real Highrise join and leave events (`UserJoinedEvent` and `UserLeftEvent`).
 
-- When someone joins, DJ posts the `"welcome"` message from `config.json` with their name filled in at `{name}`.
-- When someone leaves, DJ posts the `"goodbye"` message with their name filled in.
-- DJ never welcomes or says goodbye to itself.
-- If a join or leave event has no user data, DJ ignores it and keeps going.
+- When someone joins, DJ da Bot posts the `"welcome"` message from `config.json` with their name filled in at `{name}`.
+- When someone leaves, DJ da Bot posts the `"goodbye"` message with their name filled in.
+- DJ da Bot never welcomes or says goodbye to itself.
+- If a join or leave event has no user data, DJ da Bot ignores it and keeps going.
 - Turn welcome off with `"features": { "welcome": false }`, and goodbye off with `"goodbye": false`.
 
 ## Edit the messages in `config.json`
 
-All the words DJ says are in the `"messages"` block of `config.json`. Change any text and restart the bot (`python bot.py`). You can use these placeholders inside a message:
+All the words DJ da Bot says are in the `"messages"` block of `config.json`. Change any text and restart the bot (`python bot.py`). You can use these placeholders inside a message:
 
 - `{name}` — the person's Highrise username
-- `{bot}` — the bot name (`DJ`)
+- `{bot}` — the bot name (`DJ da Bot`)
 - `{prefix}` — the command prefix (`!`)
 - `{room}` — the room name (move messages)
 - `{command}` — the move command name (move messages)
@@ -144,33 +144,33 @@ All the words DJ says are in the `"messages"` block of `config.json`. Change any
 - `{wait}` — seconds left on a cooldown
 - `{rooms}` — the list of room names
 
-Example: change `"hello"` to `"Yo {name}, DJ in the house!"` and `!hi` will say that. If you leave a message out, DJ uses the built-in default. Unknown placeholders are left as they are; they do not crash the bot.
+Example: change `"hello"` to `"Yo {name}, DJ da Bot in the house!"` and `!hi` will say that. If you leave a message out, DJ da Bot uses the built-in default. Unknown placeholders are left as they are; they do not crash the bot.
 
 ## Room hopping: "Aye DJ!"
 
-To move DJ to another of your rooms, type this in the room where DJ currently is:
+To move DJ da Bot to another of your rooms, type this in the room where DJ da Bot currently is:
 
 ```
 Aye DJ! Main Room
 ```
 
-Use the room name exactly as it is in the `"rooms"` list in `config.json`. Case does not matter. You can also use the room ID instead of the name. If you only type `Aye DJ!`, DJ whispers you the list of rooms.
+Use the room name exactly as it is in the `"rooms"` list in `config.json`. Case does not matter. You can also use the room ID instead of the name. If you only type `Aye DJ!`, DJ da Bot whispers you the list of rooms.
 
 **For you and your staff:**
 
-- Only the room owner, room moderators, room designers, and names in `"designers"` in `config.json` (currently `MarkklsStickz`) can move DJ.
+- Only the room owner, room moderators, room designers, and names in `"designers"` in `config.json` (currently `MarkklsStickz`) can move DJ da Bot.
 - After each move, staff must wait 20 seconds before the next move. Change this with `"cooldown_seconds"` under `"move"`.
-- DJ blocks a second move while one is already running.
-- If the room name is not in the list, DJ says it does not have access there and stays put.
-- If the room is in the list but the move fails, DJ goes back to the old room, says why in plain words, and keeps working.
-- DJ leaves the old room as soon as the move starts. It announces its arrival in the new room.
-- DJ stays in the new room until you move it again or restart `python bot.py` (a restart puts it back in `HIGHRISE_ROOM_ID`).
+- DJ da Bot blocks a second move while one is already running.
+- If the room name is not in the list, DJ da Bot says it does not have access there and stays put.
+- If the room is in the list but the move fails, DJ da Bot goes back to the old room, says why in plain words, and keeps working.
+- DJ da Bot leaves the old room as soon as the move starts. It announces its arrival in the new room.
+- DJ da Bot stays in the new room until you move it again or restart `python bot.py` (a restart puts it back in `HIGHRISE_ROOM_ID`).
 
 **For guests:**
 
-- Guests cannot move DJ. If a guest types `Aye DJ! ...`, DJ sends one private note ("Only the room owner or staff can move me...") and ignores that guest's tries for 60 seconds. Change this with `"guest_reply_cooldown_seconds"` under `"move"`.
+- Guests cannot move DJ da Bot. If a guest types `Aye DJ! ...`, DJ da Bot sends one private note ("Only the room owner or staff can move me...") and ignores that guest's tries for 60 seconds. Change this with `"guest_reply_cooldown_seconds"` under `"move"`.
 
-### Add a room to DJ's list
+### Add a room to DJ da Bot's list
 
 1. Get the room ID from that room's share link (same as Step 2 above).
 2. Open `config.json` in any text editor.
@@ -184,7 +184,7 @@ Use the room name exactly as it is in the `"rooms"` list in `config.json`. Case 
    ```
 
 4. Save the file and restart the bot (`python bot.py`).
-5. Test it in the game: go to DJ's room and type `Aye DJ! Party Room`.
+5. Test it in the game: go to DJ da Bot's room and type `Aye DJ! Party Room`.
 
 Room IDs in `config.json` are not secret. Keep only the **token** and the **starting room ID** in `.env`.
 
@@ -192,15 +192,15 @@ Room IDs in `config.json` are not secret. Keep only the **token** and the **star
 
 Open `config.json` in any text editor (also works on your phone with a text editor app). Then restart the bot.
 
-- **Rename a command:** change its `"name"`. Example: `"hi": { "enabled": true, "name": "yo" }` makes `!yo` work. For the move command, `"name"` is the whole phrase: `"move": { "enabled": true, "name": "Aye DJ!" }`. Change it to `"Yo DJ"` and guests say `Yo DJ Main Room`.
+- **Rename a command:** change its `"name"`. Example: `"hi": { "enabled": true, "name": "yo" }` makes `!yo` work. For the move command, `"name"` is the whole phrase: `"move": { "enabled": true, "name": "Aye DJ!" }`. Change it to `"Yo DJ da Bot"` and guests say `Yo DJ da Bot Main Room`.
 - **Turn a command off:** set `"enabled": false`. Example: `"say": { "enabled": false, "name": "say" }`.
 - **Turn welcome or goodbye off:** set `"welcome": false` or `"goodbye": false` under `"features"`.
 - **Change the prefix:** change `"prefix"`, for example from `"!"` to `"?"`.
-- **Bot name in messages:** change `"bot_name"`, for example from `"DJ"` to `"DJ Stickz"`.
+- **Bot name in messages:** change `"bot_name"`, for example from `"DJ da Bot"` to `"DJ da Bot Stickz"`.
 - **Rooms for "Aye DJ!":** edit the `"rooms"` list (a `"name"` and an `"id"` for each room).
-- **Move limits:** under `"move"`, `"cooldown_seconds"` is the wait for staff between moves, and `"guest_reply_cooldown_seconds"` is how long DJ stays quiet to a guest after one private reply.
+- **Move limits:** under `"move"`, `"cooldown_seconds"` is the wait for staff between moves, and `"guest_reply_cooldown_seconds"` is how long DJ da Bot stays quiet to a guest after one private reply.
 - **Say limit:** under `"say"`, `"cooldown_seconds"` is the wait between staff `!say` announcements.
-- **Spam limit:** under `"rate_limit"`, `"user_cooldown_seconds"` is the wait before the same person gets another public reply from DJ.
+- **Spam limit:** under `"rate_limit"`, `"user_cooldown_seconds"` is the wait before the same person gets another public reply from DJ da Bot.
 - **Add staff names:** add Highrise usernames to `"designers"`, for example `["MarkklsStickz", "BestFriend"]`.
 - **Change room rules:** edit `"messages"` → `"rules"`.
 - **Cooldowns:** `"shoutout_cooldown_seconds"` and `"tip_cooldown_seconds"`.
@@ -228,9 +228,9 @@ Technical note: this bot uses the official Bot API WebSocket protocol directly (
 - **Bot connects, then leaves right away**: check the room ID, check the token, and make sure the bot has **designer** rights in that room. Regenerate the token if you think it leaked.
 - **No welcome or goodbye messages**: check `"features"` in `config.json` (both must be `true`), then restart the bot.
 - **`Aye DJ!` does nothing**: check that the room name matches the `"rooms"` list, that the `"move"` command is enabled, and that you are the room owner or staff.
-- **DJ says it has no access to that room**: add that room to the `"rooms"` list in `config.json`, then restart the bot.
-- **DJ could not move and stayed**: give the bot designer rights in the target room and add it to that room at <https://create.highrise.game/dashboard/my-rooms>. Check the Room ID too.
-- **Nobody can move DJ for a few seconds**: staff move cooldown is on (20 seconds by default). Wait and try again.
+- **DJ da Bot says it has no access to that room**: add that room to the `"rooms"` list in `config.json`, then restart the bot.
+- **DJ da Bot could not move and stayed**: give the bot designer rights in the target room and add it to that room at <https://create.highrise.game/dashboard/my-rooms>. Check the Room ID too.
+- **Nobody can move DJ da Bot for a few seconds**: staff move cooldown is on (20 seconds by default). Wait and try again.
 - **"Could not read config.json"**: a comma or quote is wrong in `config.json`. Fix it and start again.
 - **Nothing happens on a command**: check `config.json` for that command's `"name"` and `"enabled"`, check the prefix, and remember the 3-second spam limit per person.
 - **Bot cannot create**: Highrise limits who can create bots. Keep your account in good standing and try again later, or ask in the Highrise Discord.
