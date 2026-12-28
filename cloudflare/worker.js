@@ -2,16 +2,29 @@
 const RULES="1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun.";
 const STAFF_NAMES=["markk","markklsstickz","stickzcoder.lua","stickzcoder"];
 const DRESS={shirt:"shirt-n_flashysuit",pants:"pants-n_starteritems2019cuffedjeansblack",shoes:"shoes-n_room12019bootsblack",glasses:"glasses-n_room32019shieldsunglassesblack",watch:"watch-n_room32019blackwatch"};
-export class BotRoomV4{
- constructor(state,env){this.state=state;this.env=env;this.ws=null;this.gen=0;this.connecting=null;this.myId=null;this.ownerId=null;this.roomName=null;this.rid=0;this.pending=new Map();this.lastChat=0;this.status="idle";this.lastError=null;this.seatStatus="unknown";this.outfit=null;this.inventory=null;this.debug={};this.botAnchor=null;this.botPos=null;this.username=null;this.outfitStatus="unknown";this.dressed=false;this.lastTick=0;this.backoffUntil=0;this.positions=new Map();this.staffCache=new Map();this.roam=null;this.mode="door";}
- async fetch(req){const url=new URL(req.url);await this.ensure();await this.tick().catch(e=>{this.debug.tickError=String(e).slice(0,200)});
+export class BotRoomV7{
+ constructor(state,env){this.state=state;this.env=env;this.ws=null;this.gen=0;this.connecting=null;this.myId=null;this.ownerId=null;this.roomName=null;this.rid=0;this.pending=new Map();this.lastChat=0;this.status="idle";this.lastError=null;this.seatStatus="unknown";this.outfit=null;this.inventory=null;this.debug={};this.botAnchor=null;this.botPos=null;this.username=null;this.outfitStatus="unknown";this.dressed=false;this.lastTick=0;this.backoffUntil=0;this.positions=new Map();this.staffCache=new Map();this.roam={on:true,step:0,nextAt:0,current:"starting"};this.mode="roam";this.roomId=null;this.homeRoomId=null;this.follow=true;this.returnHomeAt=0;}
+ async fetch(req){const url=new URL(req.url);this.homeRoomId=this.env.HIGHRISE_ROOM_ID;if(!this.roomId)this.roomId=await this.state.storage.get("activeRoomId")||this.homeRoomId;
+  if(url.pathname==="/rooms"||url.pathname==="/move"||url.pathname==="/home"){let body={};try{body=await req.json()}catch(e){}
+   let rooms=await this.state.storage.get("rooms")||[];
+   const parseRoom=v=>{if(!v)return null;v=String(v);let m=v.match(/ownedRoomId=([a-f0-9]{24})/i)||v.match(/[?&]id=([a-f0-9]{24})/i)||v.match(/^([a-f0-9]{24})$/i);return m?m[1]:null};
+   if(url.pathname==="/rooms"&&req.method==="POST"){const id=parseRoom(body.room||body.link||body.id);if(!id)return Response.json({ok:false,error:"paste room share link or 24-char room id"},{status:400});
+     if(!rooms.some(r=>r.id===id))rooms.push({id,name:body.name||"mod room",addedAt:Date.now()});await this.state.storage.put("rooms",rooms);
+     if(body.move)await this.moveRoom(id);return Response.json({ok:true,rooms,activeRoomId:this.roomId,homeRoomId:this.homeRoomId,follow:this.follow,note:"One bot session only (Multilogin) - bot moves, not simultaneous."})}
+   if(url.pathname==="/rooms"&&req.method==="DELETE"){const id=parseRoom(body.room||body.link||body.id);rooms=rooms.filter(r=>r.id!==id);await this.state.storage.put("rooms",rooms);return Response.json({ok:true,rooms,activeRoomId:this.roomId})}
+   if(url.pathname==="/move"){const id=parseRoom(body.room||body.link||body.id);if(!id)return Response.json({ok:false,error:"room link/id needed"},{status:400});
+     if(!rooms.some(r=>r.id===id)){rooms.push({id,name:body.name||"mod room",addedAt:Date.now()});await this.state.storage.put("rooms",rooms)}
+     await this.moveRoom(id);return Response.json({ok:true,movingTo:id,rooms})}
+   if(url.pathname==="/home"){await this.moveRoom(this.homeRoomId);return Response.json({ok:true,movingTo:"home"})}
+   return Response.json({ok:true,rooms,activeRoomId:this.roomId,homeRoomId:this.homeRoomId,room:this.roomName,follow:this.follow,note:"POST /rooms {link,move:true} to add+follow; POST /home to return. One session only."})}
+  await this.ensure();await this.tick().catch(e=>{this.debug.tickError=String(e).slice(0,200)});
   const q=await this.state.storage.get("queue")||[];const seat=await this.getSeat();const spots=await this.state.storage.get("spots")||{};const anchors=await this.state.storage.get("anchors")||[];
-  return Response.json({ok:true,bot:"DJ da Bot",username:this.username||this.env.HIGHRISE_BOT_USERNAME||"DJdaBot",role:"door guy",status:this.status,connected:!!this.ws&&this.status==="connected",room:this.roomName,queue:q.length,mode:this.mode,roam:this.roam,seat:{saved:!!seat,seat,status:this.seatStatus,botSitting:!!(seat&&this.sameAnchor(this.botAnchor,seat))},spots,anchorsSeen:anchors.length,botPos:this.botPos,botAnchor:this.botAnchor,usersCached:[...this.positions.values()].map(x=>({u:x.user.username,pos:x.position})),missing:[!this.env.HIGHRISE_API_TOKEN&&"HIGHRISE_API_TOKEN",!this.env.HIGHRISE_ROOM_ID&&"HIGHRISE_ROOM_ID"].filter(Boolean),lastError:this.lastError,outfit:this.outfit,inventoryCount:this.inventory?this.inventory.length:null,inventoryIds:this.inventory?this.inventory.map(i=>i.id):null,outfitStatus:this.outfitStatus,commands:["!roam","!stop","!dance","!door","!bar","!sit","!seat","!help","!rules","!queue","!request <song>"],debug:this.debug});}
+  return Response.json({ok:true,bot:"DJ da Bot",username:this.username||this.env.HIGHRISE_BOT_USERNAME||"DJdaBot",role:"door guy",status:this.status,connected:!!this.ws&&this.status==="connected",room:this.roomName,queue:q.length,mode:this.mode,roam:this.roam,seat:{saved:!!seat,seat,status:this.seatStatus,botSitting:!!(seat&&this.sameAnchor(this.botAnchor,seat))},spots,anchorsSeen:anchors.length,botPos:this.botPos,botAnchor:this.botAnchor,usersCached:[...this.positions.values()].map(x=>({u:x.user.username,pos:x.position})),missing:[!this.env.HIGHRISE_API_TOKEN&&"HIGHRISE_API_TOKEN",!this.env.HIGHRISE_ROOM_ID&&"HIGHRISE_ROOM_ID"].filter(Boolean),lastError:this.lastError,outfit:this.outfit,inventoryCount:this.inventory?this.inventory.length:null,inventoryIds:this.inventory?this.inventory.map(i=>i.id):null,outfitStatus:this.outfitStatus,rooms:await this.state.storage.get("rooms")||[],activeRoomId:this.roomId,homeRoomId:this.homeRoomId,follow:this.follow,commands:["!joinroom <link>","!leaveroom","!home","!rooms","!roam","!stop","!dance","!door","!bar","!sit","!seat","!help","!rules","!queue","!request <song>"],debug:this.debug});}
  async alarm(){try{if(this.ws){try{this.ws.send(JSON.stringify({_type:"KeepaliveRequest"}))}catch(e){this.ws=null}}if(!this.ws)await this.ensure();await this.tick();}catch(e){this.lastError=String(e).slice(0,200)}await this.state.storage.setAlarm(Date.now()+10000);}
  async ensure(){if(this.ws||this.connecting)return this.connecting;if(Date.now()<this.backoffUntil){this.status="backoff_multilogin";return}
   if(!this.env.HIGHRISE_API_TOKEN||!this.env.HIGHRISE_ROOM_ID){this.status="waiting_for_room_id";await this.state.storage.setAlarm(Date.now()+60000);return}
   this.connecting=(async()=>{try{this.status="connecting";const gen=++this.gen;
-   const resp=await fetch("https://highrise.game/web/botapi?events=chat,tip_reaction,user_joined,user_left,user_moved,emote,reaction",{headers:{Upgrade:"websocket","room-id":this.env.HIGHRISE_ROOM_ID,"api-token":this.env.HIGHRISE_API_TOKEN,"user-agent":"highrise-room-bot/1.0 (official Highrise Bot API)"}});
+   const resp=await fetch("https://highrise.game/web/botapi?events=chat,tip_reaction,user_joined,user_left,user_moved,emote,reaction",{headers:{Upgrade:"websocket","room-id":this.roomId||this.env.HIGHRISE_ROOM_ID,"api-token":this.env.HIGHRISE_API_TOKEN,"user-agent":"highrise-room-bot/1.0 (official Highrise Bot API)"}});
    if(!resp.webSocket){this.status="connect_failed";this.lastError="HTTP "+resp.status;this.backoffUntil=Date.now()+30000;return}
    const ws=resp.webSocket;ws.accept();this.ws=ws;
    ws.addEventListener("message",ev=>{if(gen===this.gen)this.onFrame(ev.data).catch(e=>{this.lastError=String(e).slice(0,200)})});
@@ -73,7 +86,9 @@ export class BotRoomV4{
      if(free.length)await this.sitAnchor(free[Math.floor(Math.random()*free.length)]);else await this.goSpot("bar")}
    else if(step==="bar"){await this.goSpot("bar");await this.emote("emoji-thumbsup")}
   }catch(e){this.debug.roamError=step+":"+String(e).slice(0,140)}}
- async tick(force=false){if(!this.ws||!this.myId)return;const now=Date.now();if(!force&&now-this.lastTick<8000)return;this.lastTick=now;
+ async moveRoom(id){this.roomId=id;await this.state.storage.put("activeRoomId",id);this.returnHomeAt=0;this.backoffUntil=0;this.seatStatus="unknown";this.dressed=false;const ws=this.ws;this.ws=null;this.gen++;this.failPending();try{ws&&ws.close()}catch(e){}this.status="moving";await this.ensure()}
+ parseRoomId(v){if(!v)return null;v=String(v);let m=v.match(/ownedRoomId=([a-f0-9]{24})/i)||v.match(/[?&]id=([a-f0-9]{24})/i)||v.match(/^([a-f0-9]{24})$/i);return m?m[1]:null}
+ async tick(force=false){if(this.returnHomeAt&&Date.now()>this.returnHomeAt&&this.roomId!==this.homeRoomId){await this.moveRoom(this.homeRoomId);return}if(!this.ws||!this.myId)return;const now=Date.now();if(!force&&now-this.lastTick<8000)return;this.lastTick=now;
   await this.dressTick().catch(e=>{this.outfitStatus="dress_failed:"+String(e).slice(0,140)});
   const entries=await this.roomUsersWithPos();this.debug.entries=entries.map(x=>({u:x.user.username,pos:x.position}));
   if(this.roam&&this.roam.on)await this.roamStep();else if(this.mode==="seat"||this.mode==="door")await this.seatTick();}
@@ -83,8 +98,8 @@ export class BotRoomV4{
   if(f._type==="Error"){this.lastError=f.message||"error";this.debug.lastErrorFrame={message:this.lastError,do_not_reconnect:!!f.do_not_reconnect};
    if(f.do_not_reconnect||/multilogin/i.test(this.lastError)){this.status="multilogin_backoff";this.backoffUntil=Date.now()+90000;const ws=this.ws;this.ws=null;this.gen++;this.failPending();try{ws&&ws.close()}catch(e){}await this.state.storage.setAlarm(Date.now()+90000)}return}
   if(f._type==="UserMovedEvent"&&f.user){await this.notePosition(f.user,f.position||f.anchor);return}
-  if(f._type==="UserJoinedEvent"&&f.user){await this.notePosition(f.user,f.position);if(f.user.id!==this.myId)await this.say("🚪 Welcome @"+f.user.username+" — DJ da Bot at the door. !help for commands.");return}
-  if(f._type==="UserLeftEvent"&&f.user){this.positions.delete(f.user.id);return}
+  if(f._type==="UserJoinedEvent"&&f.user){await this.notePosition(f.user,f.position);if(f.user.id===this.ownerId)this.returnHomeAt=0;if(f.user.id!==this.myId)await this.say("🚪 Welcome @"+f.user.username+" — DJ da Bot at the door. !help for commands.");return}
+  if(f._type==="UserLeftEvent"&&f.user){this.positions.delete(f.user.id);if(this.follow&&(f.user.id===this.ownerId||STAFF_NAMES.includes((f.user.username||"").toLowerCase()))&&this.roomId!==this.homeRoomId){this.returnHomeAt=Date.now()+30000;this.debug.returnHomeScheduled=new Date(this.returnHomeAt).toISOString()}return}
   if(f._type==="TipReactionEvent"&&f.receiver&&f.receiver.id===this.myId&&f.sender){try{await this.req({_type:"ReactionRequest",reaction:"heart",target_user_id:f.sender.id})}catch(e){}await this.say("💖 Thank you @"+f.sender.username+"!");return}
   if(f._type!=="ChatEvent"||!f.user||f.whisper||f.user.id===this.myId)return;
   const user=f.user,text=(f.message||"").trim();if(!text.startsWith("!"))return;
@@ -96,9 +111,14 @@ export class BotRoomV4{
   else if(cmd==="dance"){this.roam=null;this.mode="dance";try{await this.goSpot("dance")}catch(e){}await this.emote("dance-macarena");await this.say("🕺 DJ da Bot on the dance floor!")}
   else if(cmd==="request"){if(!args)await this.say("Type !request <song>",user.id);else if(q.length>=25)await this.say("Queue is full.");else{q.push({song:args.slice(0,80),username:user.username,user_id:user.id});await save();await this.say("🎵 Added #"+q.length+": "+args+" — @"+user.username)}}
   else if(cmd==="queue")await this.say("🎧 Now playing: "+(np||"nothing set yet")+(q.length?" | Up next: "+q.slice(0,5).map((x,i)=>(i+1)+". "+x.song).join("; "):" | Queue empty. !request <song>"));
-  else if(["roam","stop","door","bar","seat","sit","seatclear","dress","nowplaying","skip","clearqueue","shoutout","mute","kick","ban"].includes(cmd)){
+  else if(["joinroom","leaveroom","home","rooms","follow","roam","stop","door","bar","seat","sit","seatclear","dress","nowplaying","skip","clearqueue","shoutout","mute","kick","ban"].includes(cmd)){
    if(!await this.isStaff(user)){await this.say("Only room staff can use that.",user.id);return}
-   if(cmd==="roam"){this.roam={on:true,step:0,nextAt:0,current:"starting"};this.mode="roam";await this.roamStep();await this.say("🚶 DJ da Bot roaming — door, seat, dance floor, bar. !stop to park me.")}
+   if(cmd==="joinroom"){const id=this.parseRoomId(args);if(!id)await this.say("Paste the room share link after !joinroom",user.id);else{let rooms=await this.state.storage.get("rooms")||[];if(!rooms.some(r=>r.id===id)){rooms.push({id,name:"mod room",addedAt:Date.now()});await this.state.storage.put("rooms",rooms)}await this.say("🚪 Following you — moving rooms. !home brings me back to Dance Bar.");await this.moveRoom(id)}}
+   else if(cmd==="leaveroom"){let rooms=await this.state.storage.get("rooms")||[];rooms=rooms.filter(r=>r.id!==this.roomId);await this.state.storage.put("rooms",rooms);await this.say("Leaving this room, back home.");await this.moveRoom(this.homeRoomId)}
+   else if(cmd==="home"){await this.say("🏠 Back to Dance Bar.");await this.moveRoom(this.homeRoomId)}
+   else if(cmd==="rooms"){const rooms=await this.state.storage.get("rooms")||[];await this.say("Rooms: Dance Bar (home)"+(rooms.length?", "+rooms.map(r=>r.name).join(", "):"")+" | Here: "+(this.roomName||this.roomId),user.id)}
+   else if(cmd==="follow"){this.follow=args.toLowerCase()!=="off";await this.say("Follow mode "+(this.follow?"ON — I leave when you leave, home to Dance Bar.":"OFF"),user.id)}
+   else if(cmd==="roam"){this.roam={on:true,step:0,nextAt:0,current:"starting"};this.mode="roam";await this.roamStep();await this.say("🚶 DJ da Bot roaming — door, seat, dance floor, bar. !stop to park me.")}
    else if(cmd==="stop"){this.roam=null;this.mode="seat";await this.seatTick();await this.say("🛑 Roam off. Back to my seat.")}
    else if(cmd==="door"||cmd==="bar"){this.roam=null;
      if(args.toLowerCase()==="set"){const cached=this.positions.get(user.id);const entries=await this.roomUsersWithPos();const me=entries.find(x=>x.user.id===user.id);const pos=(me&&me.position)||(cached&&cached.position);
