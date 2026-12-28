@@ -77,6 +77,7 @@ export class BotRoomV4 {
     }
   }
 }
+export { BotRoomV4 as BotRoom, BotRoomV4 as BotRoomV2, BotRoomV4 as BotRoomV3 };
 export default {
   async fetch(req,env){ const id=env.BOT.idFromName("main"); return env.BOT.get(id).fetch(req); },
   async scheduled(event,env,ctx){ const id=env.BOT.idFromName("main"); ctx.waitUntil(env.BOT.get(id).fetch("https://bot/health")); }
