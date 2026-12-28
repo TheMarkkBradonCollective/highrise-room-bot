@@ -104,7 +104,7 @@ export class BotRoomV7{
    for(const m of list.slice(0,20)){msgs++;const mid=m.id||m.message_id;if(mid&&seen.has(mid))continue;if(mid)seen.add(mid);
     const sender=m.sender_id||(m.sender&&m.sender.id);const fromOwner=ids.has(sender);
     const blob=JSON.stringify(m);const found=[...blob.matchAll(/[a-f0-9]{24}/gi)].map(x=>x[0].toLowerCase()).filter(id=>reg.has(id)&&id!==this.roomId);
-    if(!firstRun&&fromOwner&&found.length&&(m.category==="invite"||/invite|high\.rs|ownedRoomId/i.test(blob)))target=found[0];
+    if(fromOwner&&found.length&&(m.category==="invite"||/invite|high\.rs|ownedRoomId/i.test(blob)))target=found[0];
     else if(!firstRun&&fromOwner&&found.length&&/come|join|follow|here/i.test(String(m.content||"")))target=found[0];
    }}
   await this.state.storage.put("seenDmIds",[...seen].slice(-300));
