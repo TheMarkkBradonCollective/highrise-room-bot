@@ -1,1 +1,71 @@
-{"name": "highriseroombot", "main": "worker.js", "compatibility_date": "2026-12-01", "workers_dev": true, "durable_objects": {"bindings": [{"name": "BOT", "class_name": "BotRoomV4"}]}, "migrations": [{"tag": "v1", "new_sqlite_classes": ["BotRoom"]}, {"tag": "v4", "new_sqlite_classes": ["BotRoomV4"]}, {"tag": "v5", "deleted_classes": ["BotRoom", "BotRoomV2"]}], "triggers": {"crons": ["* * * * *"]}}
+{
+ "name": "highriseroombot",
+ "main": "worker.js",
+ "compatibility_date": "2026-12-01",
+ "workers_dev": true,
+ "durable_objects": {
+  "bindings": [
+   {
+    "name": "BOT",
+    "class_name": "BotRoomV7"
+   }
+  ]
+ },
+ "migrations": [
+  {
+   "tag": "v1",
+   "new_sqlite_classes": [
+    "BotRoom"
+   ]
+  },
+  {
+   "tag": "v4",
+   "new_sqlite_classes": [
+    "BotRoomV4"
+   ]
+  },
+  {
+   "tag": "v5",
+   "deleted_classes": [
+    "BotRoom",
+    "BotRoomV2"
+   ]
+  },
+  {
+   "tag": "v6",
+   "new_sqlite_classes": [
+    "BotRoomV5"
+   ]
+  },
+  {
+   "tag": "v7",
+   "deleted_classes": [
+    "BotRoomV4"
+   ]
+  },
+  {
+   "tag": "v8",
+   "new_sqlite_classes": [
+    "BotRoomV6"
+   ]
+  },
+  {
+   "tag": "v9",
+   "new_sqlite_classes": [
+    "BotRoomV7"
+   ]
+  },
+  {
+   "tag": "v10",
+   "deleted_classes": [
+    "BotRoomV5",
+    "BotRoomV6"
+   ]
+  }
+ ],
+ "triggers": {
+  "crons": [
+   "* * * * *"
+  ]
+ }
+}
