@@ -6,6 +6,7 @@ Run from the repo root:  python -m unittest discover -s tests -v
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import sys
 import unittest
@@ -15,7 +16,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import bot as bot_module  # noqa: E402
-from bot import Command, RoomBot, User, load_config, normalize_room_id  # noqa: E402
+from bot import (  # noqa: E402
+    Command,
+    MoveResult,
+    RoomBot,
+    User,
+    load_config,
+    match_trigger,
+    normalize_room_id,
+)
 
 
 class FakeAPI:
@@ -24,12 +33,18 @@ class FakeAPI:
     def __init__(self, users):
         self.my_id = "bot1"
         self.owner_id = "owner"
+        self.room_id = "room-old"
+        self.room_name = "Old Room"
+        self.connected = True
         self.users = list(users)
         self.chats: list[str] = []
         self.whispers: list[tuple[str, str]] = []
         self.reactions: list[tuple[str, str]] = []
         self.moderation: list[tuple[str, str, int | None]] = []
         self.privileges: dict[str, dict] = {}
+        self.moves: list[str] = []
+        self.move_result: MoveResult | None = None
+        self.move_delay = 0.0
         self._chat_lock = __import__("asyncio").Lock()
 
     async def chat(self, message: str) -> None:
@@ -49,6 +64,20 @@ class FakeAPI:
 
     async def moderate_room(self, user_id, action, action_length=None) -> None:
         self.moderation.append((user_id, action, action_length))
+
+    async def move_to_room(self, target_room_id, timeout=30.0) -> MoveResult:
+        self.moves.append(target_room_id)
+        if self.move_delay:
+            await asyncio.sleep(self.move_delay)
+        if self.move_result is not None:
+            result = self.move_result
+        elif target_room_id == self.room_id:
+            result = MoveResult(False, "I am already in that room.")
+        else:
+            result = MoveResult(True)
+        if result.ok:
+            self.room_id = target_room_id
+        return result
 
 
 class BotTests(unittest.IsolatedAsyncioTestCase):
@@ -327,8 +356,21 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
     def test_config_defaults_and_validation(self) -> None:
         self.assertEqual(self.config.prefix, "!")
         self.assertEqual(self.config.vote_window, 90)
-        self.assertIn("markk", self.config.designers)
+        self.assertIn("markklsstickz", self.config.designers)
+        self.assertNotIn("markk", self.config.designers)
         self.assertEqual(self.config.cmd_name("request"), "request")
+        self.assertEqual(self.config.bot_name, "DJ")
+        main = self.config.find_room("Main Room")
+        self.assertIsNotNone(main)
+        self.assertEqual(main.room_id, "6acc6256a512af36fd35a968")
+        self.assertEqual(self.config.find_room("main  room"), main)
+        self.assertEqual(self.config.find_room("mainroom"), main)
+        self.assertEqual(self.config.find_room("6acc6256a512af36fd35a968"), main)
+        self.assertIsNone(self.config.find_room("Nowhere"))
+        self.assertEqual(self.config.commands["move"].name, "Aye DJ!")
+        self.assertTrue(self.config.commands["move"].enabled)
+        self.assertEqual(self.config.move_cooldown, 20)
+        self.assertEqual(self.config.move_guest_cooldown, 60)
 
         with self.assertRaises(ValueError):
             import json
@@ -338,6 +380,118 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
                 bad = Path(tmp) / "bad.json"
                 bad.write_text(json.dumps(["not", "an", "object"]), encoding="utf-8")
                 load_config(bad)
+
+    def test_match_trigger(self) -> None:
+        self.assertEqual(match_trigger("Aye DJ! Main Room", "Aye DJ!"), "Main Room")
+        self.assertEqual(match_trigger("aye dj! main room", "Aye DJ!"), "main room")
+        self.assertEqual(match_trigger("Aye DJ!", "Aye DJ!"), "")
+        self.assertEqual(match_trigger("Aye DJ main", "Aye DJ!"), "main")
+        self.assertEqual(match_trigger("  Aye   DJ!   Main Room ", "Aye DJ!"), "Main Room")
+        self.assertIsNone(match_trigger("Aye DJx main", "Aye DJ!"))
+        self.assertIsNone(match_trigger("hello Aye DJ!", "Aye DJ!"))
+        self.assertIsNone(match_trigger("anything", ""))
+
+    async def test_move_command_follows_to_listed_room_and_keeps_queue(self) -> None:
+        await self.bot.on_chat(self.alice, "!request Song A")
+        await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
+        self.assertEqual(self.fake.moves, ["6acc6256a512af36fd35a968"])
+        self.assertEqual(self.fake.room_id, "6acc6256a512af36fd35a968")
+        self.assertIn("DJ is here in Main Room!", self.chats())
+        self.assertIn("came with me (1 song(s) waiting)", self.chats())
+        self.assertEqual([item.song for item in self.bot.queue], ["Song A"])
+
+    async def test_move_command_matches_by_id_and_ignores_case(self) -> None:
+        await self.bot.on_chat(self.owner, "aye dj! main room")
+        self.assertEqual(self.fake.moves, ["6acc6256a512af36fd35a968"])
+        self.fake.room_id = "room-old"
+        self.bot._last_move_at = 0.0
+        await self.bot.on_chat(self.owner, "Aye DJ 6acc6256a512af36fd35a968")
+        self.assertEqual(len(self.fake.moves), 2)
+
+    async def test_move_command_staff_only_with_guest_cooldown(self) -> None:
+        await self.bot.on_chat(self.alice, "Aye DJ! Main Room")
+        self.assertEqual(self.fake.moves, [])
+        self.assertIn("Only the room owner or staff", self.whispers())
+        self.assertEqual(self.fake.chats, [])
+        before = len(self.fake.whispers)
+        await self.bot.on_chat(self.alice, "Aye DJ! Main Room")
+        self.assertEqual(len(self.fake.whispers), before)
+        # A different guest gets their own one-time private note.
+        await self.bot.on_chat(self.bob, "Aye DJ! Main Room")
+        self.assertEqual(len(self.fake.whispers), before + 1)
+        self.assertEqual(self.fake.moves, [])
+
+    async def test_move_command_works_for_config_designer_name(self) -> None:
+        markk = User(id="markk-id", username="MarkklsStickz")
+        await self.bot.on_chat(markk, "Aye DJ! Main Room")
+        self.assertEqual(self.fake.moves, ["6acc6256a512af36fd35a968"])
+
+    async def test_move_unknown_room_and_missing_name(self) -> None:
+        await self.bot.on_chat(self.owner, "Aye DJ! Nowhere Land")
+        self.assertIn('I do not have access to "Nowhere Land"', self.chats())
+        self.assertEqual(self.fake.moves, [])
+        await self.bot.on_chat(self.owner, "Aye DJ!")
+        self.assertIn("My rooms: Main Room", self.whispers())
+
+    async def test_move_already_there(self) -> None:
+        self.fake.room_id = "6acc6256a512af36fd35a968"
+        await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
+        self.assertEqual(self.fake.moves, [])
+        self.assertIn("already in Main Room", self.whispers())
+
+    async def test_failed_move_stays_and_says_why(self) -> None:
+        self.fake.move_result = MoveResult(
+            False, "I do not have designer rights in that room, or its Room ID is wrong."
+        )
+        await self.bot.on_chat(self.alice, "!request Song A")
+        await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
+        self.assertEqual(self.fake.room_id, "room-old")
+        self.assertIn("I could not move to Main Room.", self.chats())
+        self.assertIn("designer rights", self.chats())
+        self.assertIn("I stayed here.", self.chats())
+        self.assertEqual([item.song for item in self.bot.queue], ["Song A"])
+        # The bot keeps working in the old room after a failed move.
+        await self.bot.on_chat(self.alice, "!rules")
+        self.assertIn("Room rules:", self.chats())
+
+    async def test_move_handles_api_exception_without_crashing(self) -> None:
+        async def boom(*args, **kwargs):
+            raise RuntimeError("socket exploded")
+
+        self.fake.move_to_room = boom  # type: ignore[method-assign]
+        await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
+        self.assertIn("I could not move to Main Room.", self.chats())
+        self.assertIn("I stayed here.", self.chats())
+        self.assertFalse(self.bot._moving)
+
+    async def test_move_cooldown_and_busy_flag(self) -> None:
+        self.fake.move_delay = 0.05
+        first = asyncio.create_task(self.bot.on_chat(self.owner, "Aye DJ! Main Room"))
+        await asyncio.sleep(0.01)
+        await self.bot.on_chat(self.mod, "Aye DJ! Main Room")
+        self.assertIn("already moving", self.whispers())
+        await first
+        self.assertEqual(len(self.fake.moves), 1)
+        self.assertIn("DJ is here in Main Room!", self.chats())
+        await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
+        self.assertEqual(len(self.fake.moves), 1)
+        self.assertIn("Wait", self.whispers())
+
+    async def test_move_command_rename_and_disable(self) -> None:
+        cfg = copy.deepcopy(self.config)
+        cfg.commands["move"] = Command("move", "Yo DJ", True)
+        bot = RoomBot(cfg, self.fake)
+        await bot.on_chat(self.owner, "Aye DJ! Main Room")
+        self.assertEqual(self.fake.moves, [])
+        await bot.on_chat(self.owner, "Yo DJ Main Room")
+        self.assertEqual(self.fake.moves, ["6acc6256a512af36fd35a968"])
+
+        cfg2 = copy.deepcopy(self.config)
+        cfg2.commands["move"] = Command("move", "Aye DJ!", False)
+        fake2 = FakeAPI(self.users)
+        bot2 = RoomBot(cfg2, fake2)
+        await bot2.on_chat(self.owner, "Aye DJ! Main Room")
+        self.assertEqual(fake2.moves, [])
 
 
 if __name__ == "__main__":
