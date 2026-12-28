@@ -147,7 +147,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
                 if ftype == "ChatRequest":
                     await ws.send_json({"_type": "ChatResponse", "rid": data.get("rid")})
                     chats.append((conn, data.get("message", "")))
-                    if conn == 1 and "Room rules:" in data.get("message", ""):
+                    if conn == 1 and "DJ da Bot room rules:" in data.get("message", ""):
                         # Drop the link right after the first public reply.
                         await ws.close()
                         break
@@ -171,7 +171,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
             headers_seen[0]["events"], "chat,tip_reaction,user_joined,user_left"
         )
         messages = [text for _, text in chats]
-        rules_replies = [m for m in messages if "Room rules:" in m]
+        rules_replies = [m for m in messages if "DJ da Bot room rules:" in m]
         self.assertEqual(len(rules_replies), 1)
         self.assertTrue(any("Hey Bob!" in m for m in messages))
 
@@ -315,9 +315,9 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
                     chats.append(data.get("message", ""))
                     joined = " || ".join(chats)
                     if (
-                        "Welcome to the room, NewGuy" in joined
-                        and "Bye NewGuy, thanks for stopping by!" in joined
-                        and "Welcome to the room, SecondGuy" in joined
+                        "Welcome to the room, NewGuy! I am DJ da Bot." in joined
+                        and "Bye NewGuy! DJ da Bot says thanks for stopping by!" in joined
+                        and "Welcome to the room, SecondGuy! I am DJ da Bot." in joined
                     ):
                         done.set()
             return ws
@@ -372,7 +372,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
                     text = data.get("message", "")
                     if room_header == "room-main":
                         new_chats.append(text)
-                        if "DJ is here in Main Room" in text:
+                        if "DJ da Bot is here in Main Room" in text:
                             arrived.set()
             return ws
 
@@ -385,7 +385,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(arrived.wait(), timeout=10)
         self.assertTrue(
             any(
-                "Aye! DJ is here in Main Room! Type !help to see my commands." in m
+                "Aye! DJ da Bot is here in Main Room! Type !help to see my commands." in m
                 for m in new_chats
             )
         )
@@ -423,7 +423,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
                     await ws.send_json({"_type": "ChatResponse", "rid": data.get("rid")})
                     text = data.get("message", "")
                     old_chats.append(text)
-                    if "I could not move to Main Room." in text:
+                    if "DJ da Bot could not move to Main Room." in text:
                         explained.set()
             return ws
 
@@ -446,7 +446,7 @@ class ConnectionTests(unittest.IsolatedAsyncioTestCase):
         old_chats.clear()
         old_connections_before = old_connections
         await bot.on_chat(bot_module.User(id="alice", username="Alice"), "!rules")
-        self.assertIn("Room rules:", " || ".join(old_chats))
+        self.assertIn("DJ da Bot room rules:", " || ".join(old_chats))
         self.assertEqual(old_connections, old_connections_before)
 
 
