@@ -119,25 +119,28 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_help_and_rules(self) -> None:
         await self.bot.on_chat(self.alice, "!help")
-        self.assertIn("Commands: !help - show what I can do", self.chats())
+        self.assertIn("DJ da Bot can do: !help - show what I can do", self.chats())
         self.assertIn("!hi - say hi to me", self.chats())
         self.assertIn("!hello - say hello to me", self.chats())
-        self.assertNotIn("Staff commands", self.whispers())
+        self.assertNotIn("staff commands", self.whispers())
 
         await self.bot.on_chat(self.owner, "!help")
-        self.assertIn("Staff commands:", self.whispers())
+        self.assertIn("DJ da Bot staff commands:", self.whispers())
         self.assertIn("!say", self.whispers())
         self.assertIn("Aye DJ! <room name>", self.whispers())
         self.assertIn("!mute", self.whispers())
 
         await self.bot.on_chat(self.alice, "!rules")
-        self.assertIn("Room rules:", self.chats())
+        self.assertIn("DJ da Bot room rules:", self.chats())
 
     # ---- greetings -------------------------------------------------------
 
     async def test_hi_and_hello_commands(self) -> None:
         await self.bot.on_chat(self.alice, "!hi")
-        self.assertIn("Hey Alice! Good to see you. I am DJ, the door guy.", self.chats())
+        self.assertIn(
+            "Hey Alice! Good to see you. I am DJ da Bot, the door guy.",
+            self.chats(),
+        )
         await self.bot.on_chat(self.bob, "!hello")
         self.assertIn("Hey Bob! Good to see you.", self.chats())
 
@@ -148,6 +151,8 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Hey Bob!", self.chats())
         await self.bot.on_chat(self.mod, "hey dj")
         self.assertIn("Hey ModMary!", self.chats())
+        await self.bot.on_chat(self.owner, "hi DJ da Bot!")
+        self.assertIn("Hey OwnerMark!", self.chats())
         before = len(self.fake.chats)
         await self.bot.on_chat(self.alice, "hi there everyone")
         self.assertEqual(len(self.fake.chats), before)
@@ -171,7 +176,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         await self.bot.on_chat(self.alice, "!hi")
         await asyncio.sleep(0.06)
         await self.bot.on_chat(self.alice, "!rules")
-        self.assertIn("Room rules:", self.chats())
+        self.assertIn("DJ da Bot room rules:", self.chats())
 
     async def test_rate_limit_does_not_block_staff_commands(self) -> None:
         self.config.user_cooldown = 60.0
@@ -193,7 +198,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         newbie = User(id="new1", username="NewGuy")
         await self.bot.on_user_join(newbie)
         self.assertIn(
-            "Welcome to the room, NewGuy! Have fun and be kind. "
+            "Welcome to the room, NewGuy! I am DJ da Bot. Have fun and be kind. "
             "Type !help to see what I can do.",
             self.chats(),
         )
@@ -207,7 +212,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_goodbye_message_on_leave(self) -> None:
         await self.bot.on_user_leave(User(id="old1", username="OldPal"))
-        self.assertIn("Bye OldPal, thanks for stopping by!", self.chats())
+        self.assertIn("Bye OldPal! DJ da Bot says thanks for stopping by!", self.chats())
 
     async def test_goodbye_can_be_turned_off_and_skips_the_bot(self) -> None:
         await self.bot.on_user_leave(self.bot_user)
@@ -390,7 +395,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.fake.reactions, [])
 
         await bot.on_chat(self.alice, "?r")
-        self.assertIn("Room rules:", self.chats())
+        self.assertIn("DJ da Bot room rules:", self.chats())
 
     async def test_messages_are_editable_in_config(self) -> None:
         raw = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
@@ -410,7 +415,9 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(cfg.goodbye_enabled)
         bot = RoomBot(cfg, self.fake)
         await bot.on_user_join(User(id="n1", username="NewGuy"))
-        self.assertIn("Yo NewGuy, welcome to Markk's place! DJ says hi.", self.chats())
+        self.assertIn(
+            "Yo NewGuy, welcome to Markk's place! DJ da Bot says hi.", self.chats()
+        )
         await bot.on_chat(self.alice, "!hi")
         self.assertIn("What's good Alice?", self.chats())
         await bot.on_user_leave(User(id="o1", username="OldPal"))
@@ -427,7 +434,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("markk", self.config.designers)
         self.assertEqual(self.config.cmd_name("hi"), "hi")
         self.assertEqual(self.config.cmd_name("hello"), "hello")
-        self.assertEqual(self.config.bot_name, "DJ")
+        self.assertEqual(self.config.bot_name, "DJ da Bot")
         main = self.config.find_room("Main Room")
         self.assertIsNotNone(main)
         self.assertEqual(main.room_id, "6acc6256a512af36fd35a968")
@@ -448,7 +455,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
             self.config.msg("hello", name="Sam"),
             DEFAULT_MESSAGES["hello"].replace("{name}", "Sam")
             .replace("{prefix}", "!")
-            .replace("{bot}", "DJ"),
+            .replace("{bot}", "DJ da Bot"),
         )
 
         with self.assertRaises(ValueError):
@@ -488,7 +495,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.fake.moves, ["6acc6256a512af36fd35a968"])
         self.assertEqual(self.fake.room_id, "6acc6256a512af36fd35a968")
         self.assertIn(
-            "Aye! DJ is here in Main Room! Type !help to see my commands.",
+            "Aye! DJ da Bot is here in Main Room! Type !help to see my commands.",
             self.chats(),
         )
 
@@ -523,7 +530,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('I do not have access to "Nowhere Land"', self.chats())
         self.assertEqual(self.fake.moves, [])
         await self.bot.on_chat(self.owner, "Aye DJ!")
-        self.assertIn("My rooms: Main Room", self.whispers())
+        self.assertIn("DJ da Bot can go to: Main Room", self.whispers())
 
     async def test_move_already_there(self) -> None:
         self.fake.room_id = "6acc6256a512af36fd35a968"
@@ -537,12 +544,12 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         )
         await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
         self.assertEqual(self.fake.room_id, "room-old")
-        self.assertIn("I could not move to Main Room.", self.chats())
+        self.assertIn("DJ da Bot could not move to Main Room.", self.chats())
         self.assertIn("designer rights", self.chats())
         self.assertIn("I stayed here.", self.chats())
         # The bot keeps working in the old room after a failed move.
         await self.bot.on_chat(self.alice, "!rules")
-        self.assertIn("Room rules:", self.chats())
+        self.assertIn("DJ da Bot room rules:", self.chats())
 
     async def test_move_handles_api_exception_without_crashing(self) -> None:
         async def boom(*args, **kwargs):
@@ -550,7 +557,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
 
         self.fake.move_to_room = boom  # type: ignore[method-assign]
         await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
-        self.assertIn("I could not move to Main Room.", self.chats())
+        self.assertIn("DJ da Bot could not move to Main Room.", self.chats())
         self.assertIn("I stayed here.", self.chats())
         self.assertFalse(self.bot._moving)
 
@@ -562,7 +569,7 @@ class BotTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("already moving", self.whispers())
         await first
         self.assertEqual(len(self.fake.moves), 1)
-        self.assertIn("DJ is here in Main Room!", self.chats())
+        self.assertIn("DJ da Bot is here in Main Room!", self.chats())
         await self.bot.on_chat(self.owner, "Aye DJ! Main Room")
         self.assertEqual(len(self.fake.moves), 1)
         self.assertIn("Wait", self.whispers())
