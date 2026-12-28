@@ -1,9 +1,9 @@
 // Highrise Room Bot — Cloudflare Durable Object port of bot.py (core commands)
 const RULES="1) Be kind. 2) No spam. 3) No hate. 4) Enjoy the music and have fun.";
 export class BotRoom {
-  constructor(state,env){this.state=state;this.env=env;this.ws=null;this.myId=null;this.ownerId=null;this.roomName=null;this.rid=0;this.pending=new Map();this.lastChat=0;this.status="idle";this.lastError=null;this.seatStatus="unknown";this.botAnchor=null;this.lastSeatTry=0;}
+  constructor(state,env){this.state=state;this.env=env;this.ws=null;this.myId=null;this.ownerId=null;this.roomName=null;this.rid=0;this.pending=new Map();this.lastChat=0;this.status="idle";this.lastError=null;this.seatStatus="unknown";this.outfit=null;this.inventory=null;this.botAnchor=null;this.lastSeatTry=0;}
   async fetch(req){ const url=new URL(req.url); await this.ensure(); const q=await this.state.storage.get("queue")||[]; const np=await this.state.storage.get("nowPlaying")||null;
-    const seat=await this.getSeat(); return Response.json({ok:true,bot:"StickzDJBot",status:this.status,connected:!!this.ws,room:this.roomName,nowPlaying:np,queue:q.length,seat:{saved:!!seat,status:this.seatStatus,botSitting:!!(seat&&this.botAnchor&&this.botAnchor.entity_id===seat.entity_id&&this.botAnchor.anchor_ix===seat.anchor_ix)},missing:[!this.env.HIGHRISE_API_TOKEN&&"HIGHRISE_API_TOKEN",!this.env.HIGHRISE_ROOM_ID&&"HIGHRISE_ROOM_ID"].filter(Boolean),lastError:this.lastError}); }
+    const seat=await this.getSeat(); return Response.json({ok:true,bot:"DJ",username:"StickzDJBot",role:"door guy",status:this.status,connected:!!this.ws,room:this.roomName,nowPlaying:np,queue:q.length,seat:{saved:!!seat,status:this.seatStatus,botSitting:!!(seat&&this.botAnchor&&this.botAnchor.entity_id===seat.entity_id&&this.botAnchor.anchor_ix===seat.anchor_ix)},missing:[!this.env.HIGHRISE_API_TOKEN&&"HIGHRISE_API_TOKEN",!this.env.HIGHRISE_ROOM_ID&&"HIGHRISE_ROOM_ID"].filter(Boolean),lastError:this.lastError,outfit:this.outfit,inventoryCount:this.inventory?this.inventory.length:null}); }
   async alarm(){ if(this.ws){ try{this.ws.send(JSON.stringify({_type:"KeepaliveRequest"}));}catch(e){this.ws=null;} if(this.ws&&this.myId) await this.seatTick().catch(e=>{this.lastError=String(e).slice(0,200)}); await this.state.storage.setAlarm(Date.now()+10000);} else { await this.ensure(); await this.state.storage.setAlarm(Date.now()+15000);} }
   async ensure(){ if(this.ws) return; if(!this.env.HIGHRISE_API_TOKEN||!this.env.HIGHRISE_ROOM_ID){this.status="waiting_for_room_id"; await this.state.storage.setAlarm(Date.now()+60000); return;}
     try{ this.status="connecting";
@@ -24,6 +24,7 @@ export class BotRoom {
   sameAnchor(a,b){ return !!(a&&b&&a.entity_id===b.entity_id&&Number(a.anchor_ix)===Number(b.anchor_ix)); }
   async getSeat(){ if(this.env.HIGHRISE_SEAT_ENTITY_ID) return {entity_id:this.env.HIGHRISE_SEAT_ENTITY_ID,anchor_ix:Number(this.env.HIGHRISE_SEAT_ANCHOR_IX||0)}; return await this.state.storage.get("seat")||null; }
   async seatTick(force=false){ if(!this.ws||!this.myId) return; const now=Date.now(); if(!force&&now-this.lastSeatTry<15000) return; this.lastSeatTry=now;
+    if(this.outfit===null){ try{const o=await this.request({_type:"GetUserOutfitRequest",user_id:this.myId}); this.outfit=(o.content&&o.content.outfit)||o.outfit||[];}catch(e){this.outfit=[];} try{const inv=await this.request({_type:"GetInventoryRequest"}); this.inventory=(inv.content&&inv.content.items)||inv.items||[];}catch(e){this.inventory=[];} }
     const entries=await this.roomUsersWithPos(); if(!entries.length) return;
     const me=entries.find(x=>x.user.id===this.myId); this.botAnchor=this.isAnchor(me&&me.position)?me.position:null;
     let seat=await this.getSeat();
@@ -46,18 +47,19 @@ export class BotRoom {
     const parts=text.slice(1).trim().split(/\s+/); const cmd=(parts.shift()||"").toLowerCase(); const args=parts.join(" ");
     let q=await this.state.storage.get("queue")||[]; let np=await this.state.storage.get("nowPlaying")||null;
     const save=async()=>{await this.state.storage.put("queue",q); await this.state.storage.put("nowPlaying",np);};
-    if(cmd==="help") await this.say("Commands: !queue !request <song> !next !voteskip !tip @user !thanks @user !rules");
+    if(cmd==="help") await this.say("🚪 DJ at the door. Commands: !queue !request <song> !next !voteskip !tip @user !thanks @user !rules");
     else if(cmd==="rules") await this.say("📜 Room rules: "+RULES);
     else if(cmd==="request"){ if(!args) await this.say("Type !request <song>",user.id); else if(q.length>=25) await this.say("Queue is full right now."); else {q.push({song:args.slice(0,80),username:user.username,user_id:user.id}); await save(); await this.say("🎵 Added #"+q.length+": "+args+" — @"+user.username);} }
     else if(cmd==="queue") await this.say("🎧 Now playing: "+(np||"nothing set yet")+(q.length?" | Up next: "+q.slice(0,5).map((x,i)=>(i+1)+". "+x.song).join("; "):" | Queue empty. Use !request <song>"));
     else if(cmd==="next") await this.say(q.length?"⏭️ Up next: "+q[0].song+" — @"+q[0].username:"Nothing queued. Use !request <song>");
     else if(cmd==="voteskip"){ if(!np){await this.say("Nothing playing.",user.id);} else { let v=await this.state.storage.get("vote")||{track:np,voters:[]}; if(v.track!==np)v={track:np,voters:[]}; if(!v.voters.includes(user.id))v.voters.push(user.id); await this.state.storage.put("vote",v); const users=await this.roomUsers(); const eligible=Math.max(1,users.filter(u=>u.id!==this.myId).length); const need=Math.max(1,Math.min(eligible,Math.max(2,Math.ceil(eligible/2)))); if(v.voters.length>=need){await this.state.storage.delete("vote"); await this.say('🗳️ Vote passed to skip "'+np+'". DJ, please skip it!');} else await this.say("🗳️ Skip vote: "+v.voters.length+"/"+need);} }
     else if(cmd==="tip"||cmd==="thanks"){ const name=(args.split(" ")[0]||"").replace("@",""); const users=await this.roomUsers(); const t=users.find(u=>(u.username||"").toLowerCase()===name.toLowerCase()); if(!t) await this.say("I don't see @"+name+" here.",user.id); else {try{await this.request({_type:"ReactionRequest",reaction:"heart",target_user_id:t.id});}catch(e){} await this.say("💝 @"+user.username+(cmd==="tip"?" tipped @":" says thanks to @")+t.username+"!");} }
-    else if(["nowplaying","skip","remove","clearqueue","shoutout","mute","kick","ban","seat","sit","seatclear"].includes(cmd)){
+    else if(["nowplaying","skip","remove","clearqueue","shoutout","mute","kick","ban","seat","sit","seatclear","dress"].includes(cmd)){
       if(!await this.isStaff(user)){ await this.say("Only room staff can use that.",user.id); return; }
       if(cmd==="seat"){ const entries=await this.roomUsersWithPos(); const me=entries.find(x=>x.user.id===user.id); if(!this.isAnchor(me&&me.position)){ await this.say("Sit in the DJ seat first, then type !seat.",user.id); } else { await this.state.storage.put("seat",{entity_id:me.position.entity_id,anchor_ix:Number(me.position.anchor_ix)}); this.seatStatus="captured_waiting_free"; await this.say("💺 DJ seat saved. Move off it and I will sit there."); } }
       else if(cmd==="sit"){ this.lastSeatTry=0; await this.seatTick(true); await this.say(this.seatStatus==="sitting"?"💺 Already in my DJ seat.":this.seatStatus==="waiting_occupied"?"💺 Seat is taken right now — I will grab it when it frees up.":this.seatStatus==="no_seat_saved"?"No DJ seat saved yet. Sit in it and type !seat.":"💺 Heading to my DJ seat."); }
       else if(cmd==="seatclear"){ await this.state.storage.delete("seat"); this.seatStatus="no_seat_saved"; await this.say("DJ seat cleared.",user.id); }
+      else if(cmd==="dress"){ this.outfit=null; await this.seatTick(true); await this.say("🚪 DJ door-guy fit check: wearing "+(this.outfit?this.outfit.length:0)+" items, "+(this.inventory?this.inventory.length:0)+" in inventory. Sharp suit needs items in my inventory first.",user.id); }
       else if(cmd==="nowplaying"){ np=args.slice(0,80); await save(); await this.say("🎧 NOW PLAYING: "+np); }
       else if(cmd==="skip"){ const n=q.shift(); np=n?n.song:null; await save(); await this.say(n?"⏭️ Now playing: "+n.song+" — @"+n.username:"⏭️ Queue empty."); }
       else if(cmd==="remove"){ const n=parseInt(args); if(n>=1&&n<=q.length){const r=q.splice(n-1,1)[0]; await save(); await this.say('🗑️ Removed "'+r.song+'"');} }
